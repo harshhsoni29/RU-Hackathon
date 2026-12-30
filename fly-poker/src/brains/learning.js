@@ -4,7 +4,7 @@
  * VPIP and PFR thresholds are not moved, so the five styles stay distinct.
  */
 
-import { MOTOR0, nodeId } from './circuit.js';
+import { ACTIONS, MOTOR0, nodeId } from './circuit.js';
 import { smoothedRates } from './styles.js';
 import { updateNeuromodulators } from './neuromodulators.js';
 
@@ -67,6 +67,11 @@ export function learnFromHand(fly, info) {
 
   const learnRate = fly.params.learnRate;
   const pending = fly.pending;
+  let rewire = 0;
+  let rewired = 0;
+  let habit = null;
+  let lean = 0;
+  const shifts = [];
   if (learnRate > 0 && reward !== 0 && pending.length > 0) {
     const width = pending[0].drive.length;
     const avg = new Array(width).fill(0);
@@ -79,7 +84,8 @@ export function learnFromHand(fly, info) {
     let primary = 0;
     for (let i = 1; i < chosenCounts.length; i++) if (chosenCounts[i] > chosenCounts[primary]) primary = i;
     const gainDeltas = [];
-    for (const edge of fly.brain.edges) {
+    habit = ACTIONS[primary];
+    for (const [index, edge] of fly.brain.edges.entries()) {
       const pre = avg[edge.from] || 0;
       let delta;
       if (edge.to >= MOTOR0) {
@@ -93,6 +99,10 @@ export function learnFromHand(fly, info) {
       edge.gain = clamp(before + delta, 0.02, 3);
       const applied = edge.gain - before;
       if (Math.abs(applied) < 1e-8) continue;
+      rewire += Math.abs(applied);
+      rewired += 1;
+      shifts.push(index, Math.round(applied * 1e4) / 1e4);
+      if (edge.to - MOTOR0 === primary) lean += applied * pre;
       gainDeltas.push({ edge, before, after: edge.gain, delta: applied });
     }
     gainDeltas.sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta));
@@ -189,6 +199,11 @@ export function learnFromHand(fly, info) {
     handNumber,
     chipsDelta,
     reward,
+    rewire,
+    rewired,
+    habit,
+    lean,
+    shifts,
     summary: summarize(deltas, chipsDelta, names),
     deltas,
   };

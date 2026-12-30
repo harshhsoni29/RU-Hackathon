@@ -1,0 +1,130 @@
+/* Shared look: black, blood red, and bone white, taken from the reference art of two hands around an ace of spades.
+   Every neutral and every red sits on one hue (about 356°). Colour tokens are plain hex so WebGL can read them. */
+/* size-adjust keeps this wide face close to the footprint the layouts were built for. */
+@font-face { font-family: "Dela Gothic One"; src: url("./type/fonts/dela-gothic-one-400.woff2") format("woff2"); font-weight: 100 900; font-display: swap; size-adjust: 80%; }
+@font-face { font-family: "Bodoni Moda"; src: url("./type/fonts/bodoni-moda-800-italic.woff2") format("woff2"); font-weight: 800; font-style: italic; font-display: swap; }
+@font-face { font-family: "Barlow"; src: url("./type/fonts/barlow-500.woff2") format("woff2"); font-weight: 100 500; font-display: swap; }
+@font-face { font-family: "Barlow"; src: url("./type/fonts/barlow-600.woff2") format("woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "Barlow"; src: url("./type/fonts/barlow-700.woff2") format("woff2"); font-weight: 700 900; font-display: swap; }
+@font-face { font-family: "Source Serif 4"; src: url("./type/fonts/source-serif-4-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Source Serif 4"; src: url("./type/fonts/source-serif-4-400-italic.woff2") format("woff2"); font-weight: 400; font-style: italic; font-display: swap; }
+/* Slashed zero for code and raw numbers. */
+@font-face { font-family: "Code Zero"; src: url("./fonts/code-zero.woff2") format("woff2"); unicode-range: U+0030; font-weight: 400 700; font-display: block; }
+
+:root {
+  color-scheme: dark;
+  /* Surfaces */
+  --header: #070506;
+  --paper: #0f0b0c;
+  --panel: #1a1315;
+  --tint: #2e2225;
+  --hairline: #3d2f32;
+
+  /* Text */
+  --cream: #f7f1f1;
+  --ink-2: #c4b6b8;
+  --no-data: #7d6c6f;
+
+  /* Red: the one working colour */
+  --red-deep: #5c0a12;
+  --red: #d0142a;
+  --red-hot: #ff3b4a;
+  --brand: #d0142a;
+  --on-brand: #ffffff;
+  --on-header: #f7f1f1;
+  --focus: #ffffff;
+
+  /* The chosen thing is pure white. Gains and losses always carry a sign or a word too. */
+  --accent: #ffffff;
+  --good: #ffffff;
+  --bad: #ff6b74;
+  --felt: #5c0a12;
+
+  /* Playing cards */
+  --card: #f7f1f1;
+  --card-ink: #0f0b0c;
+  --card-red: #d0142a;
+
+  /* Data scale, dim to bright */
+  --scale-1: #2a0d11;
+  --scale-2: #470f17;
+  --scale-3: #6e121d;
+  --scale-4: #9c1424;
+  --scale-5: #d0142a;
+  --scale-6: #ff3b4a;
+  --scale-7: #ffb3b8;
+
+  /* Names the older HUD and betting styles use */
+  --ink: var(--cream);
+  --muted: var(--ink-2);
+  --brass: var(--red-hot);
+  --wood: rgb(15 11 12 / 0.92);
+  --line: rgb(247 241 241 / 0.22);
+  --win: var(--good);
+  --loss: var(--bad);
+  --brick: var(--red);
+
+  --font-display: "Dela Gothic One", "Arial Black", sans-serif;
+  --font-accent: "Bodoni Moda", Didot, "Bodoni 72", serif; /* italic 800 only */
+  --font-text: "Barlow", "Segoe UI", sans-serif;
+  --font-serif: "Source Serif 4", Georgia, serif;
+  --font-code: "Code Zero", ui-monospace, Menlo, monospace;
+
+  --radius: 0px;
+  --slant: -8deg;
+  --float: 8px 8px 0 var(--red-deep);
+  --float-felt: 4px 4px 0 var(--red-deep);
+  --float-brand: 4px 4px 0 var(--header);
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in: cubic-bezier(0.5, 0, 0.9, 0.4);
+  --ease-io: cubic-bezier(0.7, 0, 0.2, 1);
+  --quick: 120ms;
+  --spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --open: 280ms;
+  --close: 150ms;
+
+  /* Type scale. Display is Dela Gothic One; accent is Bodoni Moda italic 800. */
+  --type-hero: clamp(3.4rem, 1.4rem + 9vw, 8.5rem);
+  --type-display: clamp(2.1rem, 1.2rem + 3.2vw, 3.6rem);
+  --type-title: clamp(1.45rem, 1.15rem + 1.1vw, 2rem);
+  --type-heading: clamp(1.05rem, 0.95rem + 0.4vw, 1.25rem);
+  --type-body: 1rem;
+  --type-small: 0.875rem;
+  --type-label: 0.75rem;
+  --type-numeral: clamp(1.35rem, 1.1rem + 0.8vw, 1.85rem);
+  --type-quote: clamp(1.15rem, 1.02rem + 0.5vw, 1.4rem);
+  --type-button: 0.9375rem;
+
+  --leading-hero: 0.86;
+  --leading-display: 0.92;
+  --leading-title: 1.05;
+  --leading-heading: 1.2;
+  --leading-body: 1.5;
+  --leading-label: 1.25;
+  --leading-numeral: 1;
+  --leading-quote: 1.35;
+  --leading-button: 1;
+
+  --track-hero: 0.02em;
+  --track-display: 0.04em;
+  --track-title: 0.06em;
+  --track-label: 0.16em;
+  --track-button: 0.08em;
+
+  --measure-body: 42ch;
+  --measure-quote: 36ch;
+  --hud-top: 72px;
+  --hud-dock: 168px;
+}
+
+/* Fades follow an S-curve. --fade-edge is how far they reach. */
+.fb-fade {
+  --fade: transparent 0, rgb(0 0 0 / 0.02) calc(var(--fade-edge) * 0.1), rgb(0 0 0 / 0.1) calc(var(--fade-edge) * 0.2), rgb(0 0 0 / 0.22) calc(var(--fade-edge) * 0.3), rgb(0 0 0 / 0.35) calc(var(--fade-edge) * 0.4), rgb(0 0 0 / 0.5) calc(var(--fade-edge) * 0.5), rgb(0 0 0 / 0.65) calc(var(--fade-edge) * 0.6), rgb(0 0 0 / 0.78) calc(var(--fade-edge) * 0.7), rgb(0 0 0 / 0.9) calc(var(--fade-edge) * 0.8), rgb(0 0 0 / 0.98) calc(var(--fade-edge) * 0.9), black var(--fade-edge);
+}
+
+/* Eased fades for any mask or scrim. */
+:root {
+  --fade-in: rgb(0 0 0 / 0.000) 0.0%, rgb(0 0 0 / 0.028) 10.0%, rgb(0 0 0 / 0.104) 20.0%, rgb(0 0 0 / 0.216) 30.0%, rgb(0 0 0 / 0.352) 40.0%, rgb(0 0 0 / 0.500) 50.0%, rgb(0 0 0 / 0.648) 60.0%, rgb(0 0 0 / 0.784) 70.0%, rgb(0 0 0 / 0.896) 80.0%, rgb(0 0 0 / 0.972) 90.0%, rgb(0 0 0 / 1.000) 100.0%;
+  --fade-scrim: rgb(7 5 6 / 0.550) 0.0%, rgb(7 5 6 / 0.566) 12.5%, rgb(7 5 6 / 0.608) 25.0%, rgb(7 5 6 / 0.667) 37.5%, rgb(7 5 6 / 0.735) 50.0%, rgb(7 5 6 / 0.803) 62.5%, rgb(7 5 6 / 0.862) 75.0%, rgb(7 5 6 / 0.904) 87.5%, rgb(7 5 6 / 0.920) 100.0%;
+}

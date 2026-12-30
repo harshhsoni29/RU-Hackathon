@@ -1,13 +1,14 @@
 /** Table controls and the contender strip. Inspection lives in the brain panel. */
 
-const STYLE = {
-  'tight-aggressive': 'Tight-aggressive',
-  'loose-aggressive': 'Loose-aggressive',
-  'tight-passive': 'Tight-passive',
-  'loose-passive': 'Loose-passive',
-  maniac: 'Maniac',
-  copycat: 'Copycat',
-};
+import { sfx } from './sound.js';
+import { bindFling, bindRubber, setOdometer, staggerIn } from './ux.js';
+import {
+  DEFAULT_SPEED, SPEEDS, keepBetline, nextSpeed, primaryAction, seatStatus, sharedTableWords, streetLabel, winnerSummary,
+} from './hud-model.js';
+
+const HINT_KEY = 'fly-howto-v2';
+const LOG_STORE = 'fly-log-open-v4';
+const SPEED_STORE = 'fly-speed-v1';
 
 function esc(value) {
   return String(value ?? '').replace(/[&<>"']/g, (ch) => ({
@@ -30,7 +31,7 @@ function actionText(ev) {
   return esc(ev.action || '');
 }
 
-const LOG_STORE = 'fly-log-open';
+const STACK = '<span class="sh-stack" aria-hidden="true"><i></i><i></i><i></i></span>';
 
 export function mountHud() {
   const root = document.createElement('div');
@@ -38,39 +39,89 @@ export function mountHud() {
   root.hidden = true;
   root.innerHTML = `
     <header class="top">
-      <div class="brand">
-        <p class="eyebrow">On the rail</p>
-        <h1>Full House-flies</h1>
+      <div class="brand sh-tab">
+        <h1>Full House<span class="brand-flies">flies</span></h1>
+        <p class="room-pulse" data-room hidden></p>
       </div>
-      <div class="status">
-        <p class="street" data-street>Waiting</p>
-        <p class="sub" data-sub>Click a fly to open its brain</p>
-        <p class="betline" data-betline></p>
+      <div class="status sh-slab">
+        <p class="street" data-street>Ready</p>
+        <p class="sub" data-sub>Deal when you are ready</p>
+        <p class="betline" data-betline hidden></p>
         <div class="board-row" data-board aria-label="Community cards"></div>
       </div>
-      <div class="potline">
-        <p class="pot" data-pot>Pot 0</p>
+      <div class="potline sh-badge">
+        <p class="pot-label">Pot</p>
+        <p class="pot" data-pot>0</p>
         <p class="sub" data-note></p>
       </div>
     </header>
+    <aside class="party-hud" data-party-hud hidden></aside>
+    <p class="brain-hint sh-slab" data-brain-hint>Click a fly to open its brain</p>
+    <button type="button" class="sound-btn" data-sound aria-label="Sound effects"></button>
+    <button type="button" class="guide-tab" data-guide-open aria-haspopup="dialog" aria-label="Open fly guide">Flies</button>
     <aside class="log-drawer" data-log-drawer aria-label="Action log">
-      <button type="button" class="log-tab" data-log-tab aria-controls="action-log"></button>
-      <div class="log" id="action-log" data-log></div>
+      <button type="button" class="log-tab" data-log-tab aria-controls="action-log">Log</button>
+      <div class="log sh-side" id="action-log" data-log></div>
     </aside>
+    <div class="howto sh-dialog" data-howto hidden role="dialog" aria-labelledby="howto-title">
+      ${STACK}
+      <h2 class="sh-dialog-title" id="howto-title">How to play</h2>
+      <div class="sh-dialog-body">
+        <p>Deal, then step through each move. Bet play money on a fly before the cards fly. Click any fly to open its brain.</p>
+        <button type="button" class="ui-btn ui-btn--primary sh-wedge" data-howto-ok>Got it</button>
+      </div>
+    </div>
+    <div class="help-pop sh-dialog" data-help hidden role="dialog" aria-labelledby="help-title" aria-modal="true">
+      ${STACK}
+      <h2 class="sh-dialog-title" id="help-title">Help</h2>
+      <div class="sh-dialog-body">
+        <ul>
+          <li><kbd>D</kbd> Deal a hand</li>
+          <li><kbd>N</kbd> Next move</li>
+          <li><kbd>A</kbd> Play or pause auto-play</li>
+          <li>Click a fly, or its name plate, to open the brain</li>
+          <li>Top view looks straight down at the table</li>
+        </ul>
+        <button type="button" class="ui-btn sh-wedge sh-wedge--ghost" data-help-close>Close</button>
+      </div>
+    </div>
+    <div class="reset-pop sh-dialog" data-reset-confirm hidden role="dialog" aria-labelledby="reset-title" aria-modal="true">
+      ${STACK}
+      <h2 class="sh-dialog-title" id="reset-title">Reset</h2>
+      <div class="sh-dialog-body">
+        <p>Start a new table with a fresh lineup? Stacks and the current hand are cleared.</p>
+        <div class="dialog-actions">
+          <button type="button" class="ui-btn ui-btn--primary sh-wedge" data-reset-yes>Reset table</button>
+          <button type="button" class="ui-btn sh-wedge sh-wedge--ghost" data-reset-no>Keep playing</button>
+        </div>
+      </div>
+    </div>
+    <div class="winner-call" data-winner hidden>
+      <p class="winner-kicker">Hand over</p>
+      <p class="winner-name" data-winner-name></p>
+      <p class="winner-hand" data-winner-hand></p>
+    </div>
     <footer class="dock">
       <div class="dock-top">
         <div class="controls">
-          <button type="button" data-deal>Deal</button>
-          <button type="button" data-next>Next</button>
-          <button type="button" data-auto>Auto-play</button>
-          <label class="speed">Speed <input type="range" min="1" max="19" value="15" data-speed /> <span data-speed-label>0.6s</span></label>
-          <button type="button" data-reset class="ghost">Reset</button>
+          <button type="button" class="ui-btn ui-btn--primary sh-wedge hud-primary" data-deal>Deal</button>
+          <button type="button" class="ui-btn ui-btn--primary sh-wedge hud-primary" data-next hidden>Next move</button>
+          <button type="button" class="ui-btn sh-slab hud-auto" data-auto aria-pressed="false">Play</button>
+          <button type="button" class="ui-btn sh-slab hud-speed" data-speed-cycle aria-label="Speed">1×</button>
+          <input type="range" min="1" max="19" value="15" data-speed hidden />
+          <span data-speed-label hidden>0.7s</span>
+          <button type="button" class="ui-btn sh-slab" data-more aria-expanded="false" aria-controls="hud-more">More</button>
+          <div class="hud-more sh-menu" id="hud-more" data-more-panel hidden>
+            <button type="button" class="sh-menu-item" data-reset>Reset table</button>
+            <button type="button" class="sh-menu-item" data-log-open>Action log</button>
+            <button type="button" class="sh-menu-item" data-help-open>Help</button>
+          </div>
         </div>
         <div class="bet-bar" data-bet-bar></div>
       </div>
       <div class="stats" data-stats></div>
     </footer>
-    <p class="error" data-error hidden></p>
+    <p class="error sh-slab" data-error hidden></p>
   `;
   document.body.appendChild(root);
 
@@ -88,51 +139,215 @@ export function mountHud() {
   const reset = root.querySelector('[data-reset]');
   const speed = root.querySelector('[data-speed]');
   const speedLabel = root.querySelector('[data-speed-label]');
+  const speedBtn = root.querySelector('[data-speed-cycle]');
+  const partyHud = root.querySelector('[data-party-hud]');
+  const howto = root.querySelector('[data-howto]');
+  const help = root.querySelector('[data-help]');
+  const resetPop = root.querySelector('[data-reset-confirm]');
+  const moreBtn = root.querySelector('[data-more]');
+  const morePanel = root.querySelector('[data-more-panel]');
+  const winnerCall = root.querySelector('[data-winner]');
+  const winnerName = root.querySelector('[data-winner-name]');
+  const winnerHand = root.querySelector('[data-winner-hand]');
+  const brainHint = root.querySelector('[data-brain-hint]');
+  const betline = root.querySelector('[data-betline]');
+
+  let speedId = SPEEDS.some((s) => s.id === localStorage.getItem(SPEED_STORE))
+    ? localStorage.getItem(SPEED_STORE)
+    : DEFAULT_SPEED.id;
 
   const logDrawer = root.querySelector('[data-log-drawer]');
   const logTab = root.querySelector('[data-log-tab]');
   function setLogOpen(open) {
     logDrawer.classList.toggle('open', open);
-    logTab.textContent = open ? '›' : '‹';
     logTab.setAttribute('aria-expanded', String(open));
     logTab.title = open ? 'Hide the action log' : 'Show the action log';
     log.inert = !open;
     localStorage.setItem(LOG_STORE, open ? '1' : '0');
   }
   logTab.addEventListener('click', () => setLogOpen(!logDrawer.classList.contains('open')));
-  setLogOpen(localStorage.getItem(LOG_STORE) !== '0');
+  setLogOpen(localStorage.getItem(LOG_STORE) === '1');
+  bindRubber(log);
+  bindFling(logDrawer, { axis: 'x', sign: 1, onClose: () => setLogOpen(false) });
+
+  function markDialogs() {
+    const open = !help.hidden || !resetPop.hidden || !howto.hidden;
+    root.classList.toggle('has-dialog', open);
+  }
+
+  function setMore(open) {
+    morePanel.hidden = !open;
+    moreBtn.setAttribute('aria-expanded', String(open));
+    root.classList.toggle('has-menu', open);
+  }
+  moreBtn.addEventListener('click', (event) => {
+    event.stopPropagation();
+    setMore(morePanel.hidden);
+  });
+  document.addEventListener('click', (event) => {
+    if (!morePanel.hidden && !morePanel.contains(event.target) && event.target !== moreBtn) setMore(false);
+  });
+
+  function setHelp(open) {
+    help.hidden = !open;
+    markDialogs();
+    if (open) help.querySelector('[data-help-close]').focus();
+  }
+  function setResetConfirm(open) {
+    resetPop.hidden = !open;
+    markDialogs();
+    if (open) resetPop.querySelector('[data-reset-yes]').focus();
+  }
+
+  root.querySelector('[data-help-open]').addEventListener('click', () => {
+    setMore(false);
+    setHelp(true);
+  });
+  root.querySelector('[data-help-close]').addEventListener('click', () => setHelp(false));
+  root.querySelector('[data-log-open]').addEventListener('click', () => {
+    setMore(false);
+    setLogOpen(true);
+  });
+  root.querySelector('[data-reset-no]').addEventListener('click', () => setResetConfirm(false));
+  root.querySelector('[data-reset-yes]').addEventListener('click', () => {
+    setResetConfirm(false);
+    handlers.reset.forEach((fn) => fn());
+  });
+
+  if (localStorage.getItem(HINT_KEY) !== '1') {
+    howto.hidden = false;
+    markDialogs();
+  }
+  root.querySelector('[data-howto-ok]').addEventListener('click', () => {
+    howto.hidden = true;
+    localStorage.setItem(HINT_KEY, '1');
+    markDialogs();
+  });
+
+  function hideBrainHint() {
+    if (brainHint.hidden) return;
+    brainHint.hidden = true;
+  }
 
   const handlers = { deal: [], next: [], auto: [], reset: [], select: [] };
-  deal.addEventListener('click', () => handlers.deal.forEach((fn) => fn()));
-  next.addEventListener('click', () => handlers.next.forEach((fn) => fn()));
+  deal.addEventListener('click', () => {
+    hideBrainHint();
+    handlers.deal.forEach((fn) => fn());
+  });
+  next.addEventListener('click', () => {
+    hideBrainHint();
+    handlers.next.forEach((fn) => fn());
+  });
   auto.addEventListener('click', () => handlers.auto.forEach((fn) => fn()));
-  reset.addEventListener('click', () => handlers.reset.forEach((fn) => fn()));
+  reset.addEventListener('click', () => {
+    setMore(false);
+    setResetConfirm(true);
+  });
   stats.addEventListener('click', (event) => {
     const button = event.target.closest('[data-fly]');
-    if (button) handlers.select.forEach((fn) => fn(button.dataset.fly));
+    if (!button) return;
+    hideBrainHint();
+    handlers.select.forEach((fn) => fn(button.dataset.fly, button));
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    if (!help.hidden) setHelp(false);
+    if (!resetPop.hidden) setResetConfirm(false);
+    if (!morePanel.hidden) setMore(false);
   });
 
   function delayMs() {
-    return (21 - Number(speed.value)) * 100;   // 2.0 s at the slow end, 0.2 s at the fast end
+    return (SPEEDS.find((s) => s.id === speedId) || DEFAULT_SPEED).ms;
   }
   function paintSpeed() {
-    speedLabel.textContent = `${(delayMs() / 1000).toFixed(1)}s`;
+    const preset = SPEEDS.find((s) => s.id === speedId) || DEFAULT_SPEED;
+    speedBtn.textContent = preset.label;
+    speedBtn.title = `${preset.name} · ${preset.ms / 1000}s between moves`;
+    speedLabel.textContent = `${(preset.ms / 1000).toFixed(1)}s`;
+    speed.value = String(Math.max(1, Math.min(19, 21 - Math.round(preset.ms / 100))));
   }
-  speed.addEventListener('input', paintSpeed);
+  speedBtn.addEventListener('click', () => {
+    speedId = nextSpeed(speedId).id;
+    localStorage.setItem(SPEED_STORE, speedId);
+    paintSpeed();
+  });
   paintSpeed();
 
-  function render(state, { busy = false, selectedId = null } = {}) {
+  function paintBetline() {
+    const show = keepBetline(betline.dataset.phase, betline.textContent);
+    if (betline.hidden === show) betline.hidden = !show;
+  }
+  new MutationObserver(paintBetline).observe(betline, { attributes: true, attributeFilter: ['data-phase'], childList: true, characterData: true, subtree: true });
+  paintBetline();
+
+  let lastWinnerHand = null;
+  let winnerTimer = 0;
+  let winnerIds = [];
+
+  function paintWinner(state) {
+    const summary = winnerSummary(state);
+    if (state?.handLive) {
+      winnerCall.hidden = true;
+      winnerIds = [];
+      return;
+    }
+    if (!summary) {
+      lastWinnerHand = null;
+      winnerIds = [];
+      clearTimeout(winnerTimer);
+      winnerCall.classList.remove('is-in');
+      winnerCall.hidden = true;
+      return;
+    }
+    winnerIds = summary.ids;
+    if (summary.hand === lastWinnerHand) return;
+    lastWinnerHand = summary.hand;
+    winnerName.textContent = `${summary.names} ${summary.verb}`;
+    winnerHand.textContent = `${summary.amount} · ${summary.detail}`;
+    winnerCall.hidden = false;
+    winnerCall.classList.remove('is-in');
+    requestAnimationFrame(() => winnerCall.classList.add('is-in'));
+    clearTimeout(winnerTimer);
+    winnerTimer = setTimeout(() => {
+      winnerCall.classList.remove('is-in');
+      winnerCall.hidden = true;
+    }, 3200);
+  }
+
+  function syncPartyHud() {
+    partyHud.hidden = partyHud.childElementCount === 0 && !partyHud.textContent.trim();
+  }
+  syncPartyHud();
+  new MutationObserver(syncPartyHud).observe(partyHud, { childList: true, subtree: true, characterData: true });
+
+  let shared = false;
+  let lastRender = null;
+  function render(state, opts = {}) {
+    const { busy = false, selectedId = null } = opts;
+    lastRender = [state, opts];
     const live = Boolean(state?.handLive);
-    street.textContent = live ? (state.street || 'Hand') : 'Between hands';
+    const action = primaryAction(state, busy);
+    street.textContent = streetLabel(state);
     const actor = state?.seats?.find((seat) => seat.isActor);
-    sub.textContent = actor ? `${actor.name} to act` : (state?.message || 'Deal when you are ready');
-    pot.textContent = `Pot ${state?.pot ?? 0}`;
-    note.textContent = state?.handNumber ? `Hand ${state.handNumber}` : 'No hand yet';
+    sub.textContent = actor ? `${actor.name} to act` : (state?.message || (live ? 'Hand in play' : 'Deal when you are ready'));
+    setOdometer(pot, String(state?.pot ?? 0));
+    note.textContent = state?.handNumber ? `Hand ${state.handNumber}` : '';
+    if (shared) {
+      const words = sharedTableWords(state);
+      street.textContent = words.street;
+      sub.textContent = words.sub;
+      note.textContent = 'Live';
+    }
     deal.disabled = busy || !state?.canDeal;
     next.disabled = busy || !live;
+    deal.hidden = action.kind !== 'deal';
+    next.hidden = action.kind !== 'next';
+    if (action.kind === 'deal') deal.textContent = action.label;
     boardRow.innerHTML = (state?.board || []).map(cardChip).join('');
     paintLog(state);
+    paintWinner(state);
     paintStats(state, selectedId);
+    syncPartyHud();
   }
 
   /** One column per fly: a bet card ([data-bet-seat], filled by betting.js) above the name plate. Updated in place so bet buttons survive renders. */
@@ -145,13 +360,14 @@ export function mountHud() {
       stats.innerHTML = seats.map((seat, i) => `
         <div class="seat">
           <div class="bet-slot" data-bet-seat="${i + 1}"></div>
-          <button type="button" class="plate" data-fly="${esc(seat.id)}">
+          <button type="button" class="plate sh-cut" data-fly="${esc(seat.id)}" data-tip="Open ${esc(seat.name)}'s brain">
             <span class="who"></span>
             <span class="chips"></span>
             <span class="meta"></span>
             <span class="hand"></span>
           </button>
         </div>`).join('');
+      staggerIn(stats.querySelectorAll('.plate'), 36);
       document.dispatchEvent(new CustomEvent('seats-built'));
     }
     seats.forEach((seat, i) => {
@@ -164,8 +380,8 @@ export function mountHud() {
       plate.classList.toggle('picked', seat.id === selectedId);
       plate.classList.toggle('folded', !!seat.folded || seat.stack === 0);
       plate.querySelector('.who').textContent = seat.name;
-      plate.querySelector('.chips').textContent = seat.stack;
-      plate.querySelector('.meta').textContent = (STYLE[seat.style] || seat.style || '') + (seat.following ? ` · copying ${seat.following}` : '');
+      setOdometer(plate.querySelector('.chips'), seat.stack);
+      plate.querySelector('.meta').textContent = seatStatus(seat, state, winnerIds);
       const handHtml = (seat.holeCards || []).map(cardChip).join('');
       const handEl = plate.querySelector('.hand');
       if (handEl.dataset.html !== handHtml) {
@@ -196,7 +412,7 @@ export function mountHud() {
     const seen = shownEvents;
     shownEvents = new Set(ids);
     if (!events.length) {
-      log.innerHTML = '<p class="log-title">Action log</p><p class="empty">No actions yet. Deal a hand.</p>';
+      log.innerHTML = '<p class="log-title">Action log</p><p class="empty">No actions yet.</p>';
       return;
     }
     const rows = ['<p class="log-title">Action log</p>'];
@@ -204,7 +420,7 @@ export function mountHud() {
     events.forEach((ev, i) => {
       if (ev.handNumber !== hand) {
         hand = ev.handNumber;
-        rows.push(`<p class="hand-break"><span>Hand ${esc(hand)}</span></p>`);
+        rows.push(`<p class="hand-break"><span>${shared ? 'This hand' : `Hand ${esc(hand)}`}</span></p>`);
       }
       const seat = seats[ev.flyId];
       const accent = seat ? seat.colorHex || `#${Number(seat.color || 0).toString(16).padStart(6, '0')}` : 'var(--ink)';
@@ -222,15 +438,27 @@ export function mountHud() {
     render,
     setAuto(on) {
       auto.classList.toggle('on', on);
-      auto.textContent = on ? 'Stop' : 'Auto-play';
+      auto.setAttribute('aria-pressed', String(on));
+      auto.textContent = on ? 'Pause' : 'Play';
     },
     setError(message) {
+      if (message && (error.hidden || error.textContent !== message)) sfx('error');
       error.hidden = !message;
       error.textContent = message || '';
     },
+    /** Public table: hide the solo walkthrough and hand numbers. */
+    setShared(on) {
+      shared = Boolean(on);
+      howto.hidden = shared || localStorage.getItem(HINT_KEY) === '1';
+      markDialogs();
+      shownKey = null;
+      if (lastRender) render(...lastRender);
+    },
     show() {
       root.hidden = false;
+      root.classList.add('is-in');
     },
+    dealButton: deal,
     onDeal(fn) { handlers.deal.push(fn); },
     onNext(fn) { handlers.next.push(fn); },
     onAuto(fn) { handlers.auto.push(fn); },

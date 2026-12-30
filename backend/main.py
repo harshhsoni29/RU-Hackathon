@@ -1,5 +1,5 @@
 """
-Poker betting backend template (FastAPI + SQLite)
+Poker betting backend (FastAPI + Supabase Postgres)
 
 Fixed-odds "who wins the hand" betting on the poker players (NUM_PLAYERS seats, default 6),
 the way a sportsbook prices a poker broadcast:
@@ -20,150 +20,74 @@ All money is stored as integer cents and odds as integer hundredths. Never use f
 Round lifecycle:   open  ->  locked  ->  settled
                      \\________________->  cancelled (refunds everyone)
 
+Requires Supabase env (see config.py / backend/.env.example). No local SQLite.
+
 Run:  uvicorn main:app --reload
 Docs: http://localhost:8000/docs
 """
 
 import json
-import os
 import random
-import sqlite3
 import time
-from contextlib import contextmanager
 from typing import Dict, List, Optional
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from psycopg.errors import UniqueViolation
 from pydantic import BaseModel, Field
 
+from config import (
+    CORS_ORIGINS,
+    DEV_MODE,
+    ENGINE_API_KEY,
+    MARGIN_BPS,
+    NPC_BANKROLL,
+    NPC_WINDOW,
+    NUM_NPCS,
+    NUM_PLAYERS,
+    STARTING_BALANCE,
+    require_runtime_config,
+)
+from db import fetchall, fetchone, init_db, insert_id, tx
+
 # --------------------------------------------------------------------------- #
-# Config
+# Config (tunables not pulled from env)
 # --------------------------------------------------------------------------- #
-DB_PATH = os.getenv("DB_PATH", "betting.db")
-ENGINE_API_KEY = os.getenv("ENGINE_API_KEY", "dev-engine-key")  # shared secret with poker engine
-MARGIN_BPS = int(os.getenv("MARGIN_BPS", "500"))                # house margin in the odds, 500 = 5%
 ODDS_PRIOR = 3                                                  # pseudo-wins per seat before history counts
 ODDS_HISTORY = 200                                              # settled rounds used to price the odds
 MIN_BET = 100                                                   # $1.00
-MAX_BET = 1_000_000                                             # $10,000.00
-NUM_PLAYERS = int(os.getenv("NUM_PLAYERS", "6"))                # seats at the table (the fly table seats 6)
-STARTING_BALANCE = int(os.getenv("STARTING_BALANCE", "100000"))  # play-money bankroll for new players ($1,000); 0 = real-money mode
-NUM_NPCS = int(os.getenv("NUM_NPCS", "100"))                     # computer bettors that share the table
-NPC_BANKROLL = int(os.getenv("NPC_BANKROLL", "100000"))         # their starting (and refill) bankroll, $1,000
-NPC_BET_CHANCE = 1.0                                            # chance an NPC bets in a given round (1.0: every NPC bets, at the latest when betting locks)
-NPC_WINDOW = float(os.getenv("NPC_WINDOW", "10"))               # seconds NPCs spread their bets over (matches the UI's window)
+MAX_BET = 25_000                                                # $250.00 — hard stake cap per click
+MAX_ODDS = 800                                                  # 8.00 decimal; long shots stay fun, not lottery tickets
+MAX_EXPOSURE_BPS = 2500                                         # at most 25% of bankroll (cash+in-play) per round
+NPC_BET_CHANCE = 1.0                                            # chance an NPC bets in a given round
 NPC_LAST_SECOND = 0.3                                           # share of NPCs that wait for the final second
 NPC_STAKES = [100, 100, 500, 500, 500, 2500, 2500, 10000]       # what an NPC might stake, cents
-DEV_MODE = os.getenv("DEV_MODE", "1") == "1"                    # enables /deposit; set 0 in production
-CORS_ORIGINS = os.getenv(
-    "CORS_ORIGINS",
-    "http://127.0.0.1:5173,http://localhost:5173,http://127.0.0.1:8765,http://localhost:8765,"
-    "http://127.0.0.1:8766,http://localhost:8766").split(",")
 
 app = FastAPI(title="Poker Betting API")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=CORS_ORIGINS,          # the Fly Poker UI is served from :5173
+    allow_origins=CORS_ORIGINS,
     allow_methods=["*"],
     allow_headers=["*"],                 # X-User-Id, X-API-Key
 )
 
 
-# --------------------------------------------------------------------------- #
-# Database
-# --------------------------------------------------------------------------- #
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS users (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    username    TEXT UNIQUE NOT NULL,
-    balance     INTEGER NOT NULL DEFAULT 0 CHECK (balance >= 0),
-    npc         TEXT                                 -- NULL for people; 'random' or 'odds' for computer bettors
-);
-CREATE TABLE IF NOT EXISTS rounds (
-    id            INTEGER PRIMARY KEY AUTOINCREMENT,
-    status        TEXT NOT NULL DEFAULT 'open',      -- open|locked|settled|cancelled
-    players       TEXT NOT NULL,                     -- JSON list of player names (seat = index+1)
-    rake_bps      INTEGER NOT NULL,                  -- house margin built into the odds
-    odds          TEXT,                              -- JSON list of decimal odds x100 per seat, fixed at open
-    closes_at     REAL,                              -- optional unix ts: betting auto-closes
-    winner_seats  TEXT,                              -- JSON list, set on settle
-    house_take    INTEGER NOT NULL DEFAULT 0,
-    created_at    REAL NOT NULL
-);
-CREATE TABLE IF NOT EXISTS npc_plans (                -- NPC bets waiting for their moment in the window
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    round_id    INTEGER NOT NULL REFERENCES rounds(id),
-    user_id     INTEGER NOT NULL REFERENCES users(id),
-    seat        INTEGER NOT NULL,
-    amount      INTEGER NOT NULL,
-    due         REAL NOT NULL                        -- unix ts the bet is placed
-);
-CREATE TABLE IF NOT EXISTS bets (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    round_id    INTEGER NOT NULL REFERENCES rounds(id),
-    user_id     INTEGER NOT NULL REFERENCES users(id),
-    seat        INTEGER NOT NULL CHECK (seat >= 1),
-    amount      INTEGER NOT NULL CHECK (amount > 0),
-    payout      INTEGER,                             -- NULL until settled
-    status      TEXT NOT NULL DEFAULT 'active',      -- active|won|lost|refunded
-    created_at  REAL NOT NULL
-);
-CREATE INDEX IF NOT EXISTS idx_bets_round ON bets(round_id);
-CREATE INDEX IF NOT EXISTS idx_bets_user  ON bets(user_id);
-CREATE TABLE IF NOT EXISTS ledger (                  -- append-only audit trail
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    user_id     INTEGER NOT NULL,
-    delta       INTEGER NOT NULL,
-    kind        TEXT NOT NULL,                       -- deposit|bet|withdraw|payout|refund
-    ref         TEXT,
-    created_at  REAL NOT NULL
-);
-"""
-
-
-def init_db() -> None:
-    conn = sqlite3.connect(DB_PATH)
-    conn.executescript(SCHEMA)
-    if "odds" not in {c[1] for c in conn.execute("PRAGMA table_info(rounds)")}:
-        conn.execute("ALTER TABLE rounds ADD COLUMN odds TEXT")
-    if "npc" not in {c[1] for c in conn.execute("PRAGMA table_info(users)")}:
-        conn.execute("ALTER TABLE users ADD COLUMN npc TEXT")
-    conn.close()
-
-
 @app.on_event("startup")
 def _startup() -> None:
+    require_runtime_config()
     init_db()
-
-
-@contextmanager
-def tx():
-    """One atomic transaction. BEGIN IMMEDIATE serialises writers, which prevents
-    double-spends and double-settlement races. Any exception rolls everything back."""
-    conn = sqlite3.connect(DB_PATH, isolation_level=None)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys=ON")
-    conn.execute("BEGIN IMMEDIATE")
-    try:
-        yield conn
-        conn.execute("COMMIT")
-    except BaseException:
-        conn.execute("ROLLBACK")
-        raise
-    finally:
-        conn.close()
 
 
 def change_balance(conn, user_id: int, delta: int, kind: str, ref: str = "") -> None:
     """Move money in/out of a wallet and record it in the ledger."""
     cur = conn.execute(
-        "UPDATE users SET balance = balance + ? WHERE id = ? AND balance + ? >= 0",
+        "UPDATE users SET balance = balance + %s WHERE id = %s AND balance + %s >= 0",
         (delta, user_id, delta),
     )
     if cur.rowcount == 0:
         raise HTTPException(400, "Insufficient funds or unknown user")
     conn.execute(
-        "INSERT INTO ledger (user_id, delta, kind, ref, created_at) VALUES (?,?,?,?,?)",
+        "INSERT INTO ledger (user_id, delta, kind, ref, created_at) VALUES (%s,%s,%s,%s,%s)",
         (user_id, delta, kind, ref, time.time()),
     )
 
@@ -178,13 +102,17 @@ def pool_totals(bets: List[dict]) -> Dict[int, int]:
     return totals
 
 
-def price_odds(wins: List[float], hands: int, margin_bps: int) -> List[int]:
+def price_odds(wins: List[float], hands: int, margin_bps: int, max_odds: int = MAX_ODDS) -> List[int]:
     """Decimal odds x100 per seat from win counts (split pots count 1/k per winner).
     A Laplace-style prior keeps early odds near even, and the margin makes the implied
-    probabilities sum to 1 + margin, which is the house edge."""
+    probabilities sum to 1 + margin, which is the house edge. Long shots are capped so
+    a single bet cannot print runaway bankrolls."""
     n = len(wins)
     probs = [(w + ODDS_PRIOR) / (hands + ODDS_PRIOR * n) for w in wins]
-    return [max(101, int(10_000 / (p * (10_000 + margin_bps)) * 100)) for p in probs]
+    return [
+        max(101, min(max_odds, int(10_000 / (p * (10_000 + margin_bps)) * 100)))
+        for p in probs
+    ]
 
 
 def compute_payouts(bets: List[dict], winner_seats: List[int], odds: List[int]):
@@ -204,8 +132,12 @@ def odds_for(conn, players: List[str]) -> List[int]:
     """Price a new round from the recent results of these players (matched by name)."""
     wins = {name: 0.0 for name in players}
     hands = 0
-    for r in conn.execute("SELECT players, winner_seats FROM rounds WHERE status='settled' "
-                          "ORDER BY id DESC LIMIT ?", (ODDS_HISTORY,)):
+    for r in fetchall(
+        conn,
+        "SELECT players, winner_seats FROM rounds WHERE status='settled' "
+        "ORDER BY id DESC LIMIT %s",
+        (ODDS_HISTORY,),
+    ):
         names, seats = json.loads(r["players"]), json.loads(r["winner_seats"] or "[]")
         if sorted(names) != sorted(players) or not seats:
             continue
@@ -271,7 +203,7 @@ class SettleRequest(BaseModel):
 # Helpers
 # --------------------------------------------------------------------------- #
 def get_round(conn, round_id: int):
-    r = conn.execute("SELECT * FROM rounds WHERE id = ?", (round_id,)).fetchone()
+    r = fetchone(conn, "SELECT * FROM rounds WHERE id = %s", (round_id,))
     if not r:
         raise HTTPException(404, "Round not found")
     return r
@@ -287,11 +219,14 @@ def npc_pick_seat(strategy: str, odds: List[int]) -> int:
 
 
 def ensure_npcs(conn) -> None:
-    have = conn.execute("SELECT COUNT(*) FROM users WHERE npc IS NOT NULL").fetchone()[0]
+    have = fetchone(conn, "SELECT COUNT(*) AS n FROM users WHERE npc IS NOT NULL")["n"]
     for i in range(have, NUM_NPCS):
-        cur = conn.execute("INSERT INTO users (username, npc) VALUES (?,?)",
-                           (f"npc-{i + 1:02d}", "random" if i % 2 == 0 else "odds"))
-        change_balance(conn, cur.lastrowid, NPC_BANKROLL, "bonus", "npc bankroll")
+        uid = insert_id(
+            conn,
+            "INSERT INTO users (username, npc) VALUES (%s,%s)",
+            (f"npc-{i + 1:02d}", "random" if i % 2 == 0 else "odds"),
+        )
+        change_balance(conn, uid, NPC_BANKROLL, "bonus", "npc bankroll")
 
 
 def npc_bet_time(window: float) -> float:
@@ -311,8 +246,11 @@ def plan_npc_bets(conn, round_id: int, odds: List[int], window: float) -> None:
         return
     ensure_npcs(conn)
     now = time.time()
-    for n in conn.execute("SELECT id, balance, npc FROM users WHERE npc IS NOT NULL "
-                          "ORDER BY id LIMIT ?", (NUM_NPCS,)).fetchall():
+    for n in fetchall(
+        conn,
+        "SELECT id, balance, npc FROM users WHERE npc IS NOT NULL ORDER BY id LIMIT %s",
+        (NUM_NPCS,),
+    ):
         balance = n["balance"]
         if balance < MIN_BET:                       # busted NPCs get a fresh bankroll
             change_balance(conn, n["id"], NPC_BANKROLL - balance, "rebuy", "npc refill")
@@ -322,21 +260,33 @@ def plan_npc_bets(conn, round_id: int, odds: List[int], window: float) -> None:
         stake = min(random.choice(NPC_STAKES), balance)
         if stake < MIN_BET:
             continue
-        conn.execute("INSERT INTO npc_plans (round_id, user_id, seat, amount, due) VALUES (?,?,?,?,?)",
-                     (round_id, n["id"], npc_pick_seat(n["npc"], odds), stake, now + npc_bet_time(window)))
+        conn.execute(
+            "INSERT INTO npc_plans (round_id, user_id, seat, amount, due) VALUES (%s,%s,%s,%s,%s)",
+            (round_id, n["id"], npc_pick_seat(n["npc"], odds), stake, now + npc_bet_time(window)),
+        )
 
 
 def run_npc_bets(conn, round_id: int, everything: bool = False) -> None:
     """Place the NPC bets whose time has come (all of them when betting locks). Only an open round
     takes bets, and a bet is paid for from the NPC's own bankroll when it is placed."""
-    r = conn.execute("SELECT status FROM rounds WHERE id=?", (round_id,)).fetchone()
+    r = fetchone(conn, "SELECT status FROM rounds WHERE id=%s", (round_id,))
     if not r or r["status"] != "open":
         return
-    due = conn.execute("SELECT * FROM npc_plans WHERE round_id=?" + ("" if everything else " AND due<=?") +
-                       " ORDER BY due, id", (round_id,) if everything else (round_id, time.time())).fetchall()
+    if everything:
+        due = fetchall(
+            conn,
+            "SELECT * FROM npc_plans WHERE round_id=%s ORDER BY due, id",
+            (round_id,),
+        )
+    else:
+        due = fetchall(
+            conn,
+            "SELECT * FROM npc_plans WHERE round_id=%s AND due<=%s ORDER BY due, id",
+            (round_id, time.time()),
+        )
     for d in due:
-        conn.execute("DELETE FROM npc_plans WHERE id=?", (d["id"],))
-        bal = conn.execute("SELECT balance FROM users WHERE id=?", (d["user_id"],)).fetchone()["balance"]
+        conn.execute("DELETE FROM npc_plans WHERE id=%s", (d["id"],))
+        bal = fetchone(conn, "SELECT balance FROM users WHERE id=%s", (d["user_id"],))["balance"]
         if bal < d["amount"]:
             continue
         change_balance(conn, d["user_id"], -d["amount"], "bet", f"round:{round_id}")
@@ -346,28 +296,55 @@ def run_npc_bets(conn, round_id: int, everything: bool = False) -> None:
 def add_bet(conn, round_id: int, user_id: int, seat: int, amount: int) -> int:
     """Record a stake. Money a bettor puts on the same seat in the same round is one bet that grows,
     not a pile of small ones. Returns the bet's id."""
-    row = conn.execute("SELECT id FROM bets WHERE round_id=? AND user_id=? AND seat=? AND status='active' "
-                       "ORDER BY id LIMIT 1", (round_id, user_id, seat)).fetchone()
+    row = fetchone(
+        conn,
+        "SELECT id FROM bets WHERE round_id=%s AND user_id=%s AND seat=%s AND status='active' "
+        "ORDER BY id LIMIT 1",
+        (round_id, user_id, seat),
+    )
     if row:
-        conn.execute("UPDATE bets SET amount=amount+? WHERE id=?", (amount, row["id"]))
+        conn.execute("UPDATE bets SET amount=amount+%s WHERE id=%s", (amount, row["id"]))
         return row["id"]
-    return conn.execute("INSERT INTO bets (round_id, user_id, seat, amount, created_at) VALUES (?,?,?,?,?)",
-                        (round_id, user_id, seat, amount, time.time())).lastrowid
+    return insert_id(
+        conn,
+        "INSERT INTO bets (round_id, user_id, seat, amount, created_at) VALUES (%s,%s,%s,%s,%s)",
+        (round_id, user_id, seat, amount, time.time()),
+    )
 
 
 def drop_npc_plans(conn, round_id: int) -> None:
-    conn.execute("DELETE FROM npc_plans WHERE round_id=?", (round_id,))
+    conn.execute("DELETE FROM npc_plans WHERE round_id=%s", (round_id,))
 
 
 def round_view(conn, r) -> dict:
     run_npc_bets(conn, r["id"])
-    bets = [dict(b) for b in conn.execute(
-        "SELECT id, seat, amount FROM bets WHERE round_id = ?", (r["id"],))]
+    bets = [dict(b) for b in fetchall(
+        conn,
+        "SELECT id, seat, amount FROM bets WHERE round_id = %s AND status = 'active'",
+        (r["id"],),
+    )]
     npcs = {seat: 0 for seat in range(1, NUM_PLAYERS + 1)}      # how many NPCs are on each seat
-    for row in conn.execute(
-            "SELECT b.seat, COUNT(DISTINCT b.user_id) AS n FROM bets b JOIN users u ON u.id = b.user_id "
-            "WHERE b.round_id = ? AND u.npc IS NOT NULL GROUP BY b.seat", (r["id"],)):
+    humans = {seat: 0 for seat in range(1, NUM_PLAYERS + 1)}
+    for row in fetchall(
+        conn,
+        "SELECT b.seat, COUNT(DISTINCT b.user_id) AS n FROM bets b JOIN users u ON u.id = b.user_id "
+        "WHERE b.round_id = %s AND b.status = 'active' AND u.npc IS NOT NULL GROUP BY b.seat",
+        (r["id"],),
+    ):
         npcs[row["seat"]] = row["n"]
+    for row in fetchall(
+        conn,
+        "SELECT b.seat, COUNT(DISTINCT b.user_id) AS n FROM bets b JOIN users u ON u.id = b.user_id "
+        "WHERE b.round_id = %s AND b.status = 'active' AND u.npc IS NULL GROUP BY b.seat",
+        (r["id"],),
+    ):
+        humans[row["seat"]] = row["n"]
+    human_bettors = fetchone(
+        conn,
+        "SELECT COUNT(DISTINCT b.user_id) AS n FROM bets b JOIN users u ON u.id = b.user_id "
+        "WHERE b.round_id = %s AND b.status = 'active' AND u.npc IS NULL",
+        (r["id"],),
+    )["n"]
     pools = pool_totals(bets)
     players = json.loads(r["players"])
     odds = json.loads(r["odds"]) if r["odds"] else [None] * len(players)
@@ -377,8 +354,11 @@ def round_view(conn, r) -> dict:
         "closes_at": r["closes_at"],
         "winner_seats": json.loads(r["winner_seats"]) if r["winner_seats"] else None,
         "total_pool": sum(pools.values()),
+        "human_bettors": human_bettors,
+        "room": "main",
         "players": [
             {"seat": s, "name": players[s - 1], "pool": pools.get(s, 0), "npcs": npcs[s],
+             "humans": humans[s],
              "odds": odds[s - 1] / 100 if odds[s - 1] else None}
             for s in range(1, len(players) + 1)
         ],
@@ -392,12 +372,12 @@ def round_view(conn, r) -> dict:
 def create_user(body: UserCreate):
     with tx() as conn:
         try:
-            cur = conn.execute("INSERT INTO users (username) VALUES (?)", (body.username,))
-        except sqlite3.IntegrityError:
+            uid = insert_id(conn, "INSERT INTO users (username) VALUES (%s)", (body.username,))
+        except UniqueViolation:
             raise HTTPException(409, "Username taken")
         if STARTING_BALANCE > 0:
-            change_balance(conn, cur.lastrowid, STARTING_BALANCE, "bonus", "starting bankroll")
-        return {"id": cur.lastrowid, "username": body.username, "balance": STARTING_BALANCE}
+            change_balance(conn, uid, STARTING_BALANCE, "bonus", "starting bankroll")
+        return {"id": uid, "username": body.username, "balance": STARTING_BALANCE}
 
 
 @app.post("/users/{user_id}/rebuy")
@@ -406,12 +386,13 @@ def rebuy(user_id: int):
     if STARTING_BALANCE <= 0:
         raise HTTPException(403, "Rebuys are disabled")
     with tx() as conn:
-        u = conn.execute("SELECT balance FROM users WHERE id=?", (user_id,)).fetchone()
+        u = fetchone(conn, "SELECT balance FROM users WHERE id=%s", (user_id,))
         if not u:
             raise HTTPException(404, "User not found")
         if u["balance"] >= MIN_BET:
             raise HTTPException(409, "You still have chips to bet")
-        if conn.execute("SELECT 1 FROM bets WHERE user_id=? AND status='active' LIMIT 1", (user_id,)).fetchone():
+        if fetchone(conn, "SELECT 1 AS x FROM bets WHERE user_id=%s AND status='active' LIMIT 1",
+                    (user_id,)):
             raise HTTPException(409, "Wait for your bets to finish first")
         change_balance(conn, user_id, STARTING_BALANCE - u["balance"], "rebuy")
         return {"user_id": user_id, "balance": STARTING_BALANCE}
@@ -424,7 +405,7 @@ def deposit(user_id: int, body: Deposit):
         raise HTTPException(403, "Deposits are disabled outside DEV_MODE")
     with tx() as conn:
         change_balance(conn, user_id, body.amount, "deposit")
-        bal = conn.execute("SELECT balance FROM users WHERE id=?", (user_id,)).fetchone()[0]
+        bal = fetchone(conn, "SELECT balance FROM users WHERE id=%s", (user_id,))["balance"]
         return {"user_id": user_id, "balance": bal}
 
 
@@ -434,7 +415,7 @@ def set_balance(user_id: int, body: SetBalance):
     if not DEV_MODE:
         raise HTTPException(403, "Test money is disabled outside DEV_MODE")
     with tx() as conn:
-        u = conn.execute("SELECT balance FROM users WHERE id=?", (user_id,)).fetchone()
+        u = fetchone(conn, "SELECT balance FROM users WHERE id=%s", (user_id,))
         if not u:
             raise HTTPException(404, "User not found")
         if body.amount != u["balance"]:
@@ -445,7 +426,7 @@ def set_balance(user_id: int, body: SetBalance):
 @app.get("/users/{user_id}")
 def get_user(user_id: int):
     with tx() as conn:
-        u = conn.execute("SELECT id, username, balance FROM users WHERE id=?", (user_id,)).fetchone()
+        u = fetchone(conn, "SELECT id, username, balance FROM users WHERE id=%s", (user_id,))
         if not u:
             raise HTTPException(404, "User not found")
         return dict(u)
@@ -454,7 +435,7 @@ def get_user(user_id: int):
 @app.get("/users/{user_id}/bets")
 def user_bets(user_id: int):
     with tx() as conn:
-        rows = conn.execute("SELECT * FROM bets WHERE user_id=? ORDER BY id DESC", (user_id,))
+        rows = fetchall(conn, "SELECT * FROM bets WHERE user_id=%s ORDER BY id DESC", (user_id,))
         return [dict(r) for r in rows]
 
 
@@ -465,7 +446,7 @@ def user_bets(user_id: int):
 def latest_round():
     """The UI polls this to find the round it should show. Returns null before the first round."""
     with tx() as conn:
-        r = conn.execute("SELECT * FROM rounds ORDER BY id DESC LIMIT 1").fetchone()
+        r = fetchone(conn, "SELECT * FROM rounds ORDER BY id DESC LIMIT 1")
         return round_view(conn, r) if r else None
 
 
@@ -492,9 +473,26 @@ def open_round(conn, round_id: int):
 def place_bet(body: BetCreate, user_id: int = Depends(current_user_id)):
     with tx() as conn:
         r = open_round(conn, body.round_id)
+        bal = fetchone(conn, "SELECT balance FROM users WHERE id=%s", (user_id,))
+        if not bal:
+            raise HTTPException(404, "User not found")
+        staked = fetchone(
+            conn,
+            "SELECT COALESCE(SUM(amount), 0) AS n FROM bets "
+            "WHERE round_id=%s AND user_id=%s AND status='active'",
+            (body.round_id, user_id),
+        )["n"]
+        bankroll = bal["balance"] + staked
+        cap = max(MIN_BET, bankroll * MAX_EXPOSURE_BPS // 10_000)
+        if staked + body.amount > cap:
+            raise HTTPException(
+                400,
+                f"Round cap is {cap / 100:.2f} (25% of your bankroll). "
+                f"You already have {staked / 100:.2f} in play.",
+            )
         change_balance(conn, user_id, -body.amount, "bet", f"round:{body.round_id}")
         bet_id = add_bet(conn, body.round_id, user_id, body.seat, body.amount)
-        bal = conn.execute("SELECT balance FROM users WHERE id=?", (user_id,)).fetchone()[0]
+        bal = fetchone(conn, "SELECT balance FROM users WHERE id=%s", (user_id,))["balance"]
         return {"bet_id": bet_id, "balance": bal, "round": round_view(conn, r)}
 
 
@@ -504,11 +502,11 @@ def withdraw(round_id: int, body: Withdraw, user_id: int = Depends(current_user_
     a whole seat, or (no seat) everything. Newest bets are trimmed first."""
     with tx() as conn:
         r = open_round(conn, round_id)
-        sql, args = "SELECT id, amount FROM bets WHERE round_id=? AND user_id=?", [round_id, user_id]
+        sql, args = "SELECT id, amount FROM bets WHERE round_id=%s AND user_id=%s", [round_id, user_id]
         if body.seat is not None:
-            sql += " AND seat=?"
+            sql += " AND seat=%s"
             args.append(body.seat)
-        bets = conn.execute(sql + " ORDER BY id DESC", args).fetchall()
+        bets = fetchall(conn, sql + " ORDER BY id DESC", tuple(args))
         staked = sum(b["amount"] for b in bets)
         if not staked:
             raise HTTPException(404, "No bets to take back")
@@ -522,12 +520,12 @@ def withdraw(round_id: int, body: Withdraw, user_id: int = Depends(current_user_
                 break
             take = min(left, b["amount"])
             if take == b["amount"]:
-                conn.execute("DELETE FROM bets WHERE id=?", (b["id"],))
+                conn.execute("DELETE FROM bets WHERE id=%s", (b["id"],))
             else:
-                conn.execute("UPDATE bets SET amount=amount-? WHERE id=?", (take, b["id"]))
+                conn.execute("UPDATE bets SET amount=amount-%s WHERE id=%s", (take, b["id"]))
             left -= take
         change_balance(conn, user_id, want, "withdraw", f"round:{round_id}")
-        bal = conn.execute("SELECT balance FROM users WHERE id=?", (user_id,)).fetchone()[0]
+        bal = fetchone(conn, "SELECT balance FROM users WHERE id=%s", (user_id,))["balance"]
         return {"withdrawn": want, "balance": bal, "round": round_view(conn, r)}
 
 
@@ -539,12 +537,13 @@ def create_round(body: RoundCreate):
     """Engine calls this when a new hand/game is about to start; opens betting."""
     with tx() as conn:
         odds = odds_for(conn, body.players)
-        cur = conn.execute(
-            "INSERT INTO rounds (players, rake_bps, odds, closes_at, created_at) VALUES (?,?,?,?,?)",
+        rid = insert_id(
+            conn,
+            "INSERT INTO rounds (players, rake_bps, odds, closes_at, created_at) VALUES (%s,%s,%s,%s,%s)",
             (json.dumps(body.players), MARGIN_BPS, json.dumps(odds), body.closes_at, time.time()),
         )
-        plan_npc_bets(conn, cur.lastrowid, odds, NPC_WINDOW if body.window_seconds is None else body.window_seconds)
-        return round_view(conn, get_round(conn, cur.lastrowid))
+        plan_npc_bets(conn, rid, odds, NPC_WINDOW if body.window_seconds is None else body.window_seconds)
+        return round_view(conn, get_round(conn, rid))
 
 
 @app.post("/rounds/{round_id}/lock", dependencies=[Depends(require_engine_key)])
@@ -555,7 +554,7 @@ def lock_round(round_id: int):
         if r["status"] != "open":
             raise HTTPException(409, f"Round is {r['status']}")
         run_npc_bets(conn, round_id, everything=True)         # the last-second rush: every NPC still waiting bets now
-        conn.execute("UPDATE rounds SET status='locked' WHERE id=?", (round_id,))
+        conn.execute("UPDATE rounds SET status='locked' WHERE id=%s", (round_id,))
         return round_view(conn, get_round(conn, round_id))
 
 
@@ -570,8 +569,8 @@ def settle_round(round_id: int, body: SettleRequest):
         if r["status"] in ("settled", "cancelled"):
             raise HTTPException(409, f"Round already {r['status']}")
 
-        bets = [dict(b) for b in conn.execute(
-            "SELECT id, user_id, seat, amount FROM bets WHERE round_id=?", (round_id,))]
+        bets = [dict(b) for b in fetchall(
+            conn, "SELECT id, user_id, seat, amount FROM bets WHERE round_id=%s", (round_id,))]
         odds = json.loads(r["odds"]) if r["odds"] else odds_for(conn, json.loads(r["players"]))
         payouts, house_take = compute_payouts(bets, body.winner_seats, odds)
 
@@ -579,13 +578,13 @@ def settle_round(round_id: int, body: SettleRequest):
         for b in bets:
             pay = payouts[b["id"]]
             status = "won" if b["seat"] in winners else "lost"
-            conn.execute("UPDATE bets SET payout=?, status=? WHERE id=?", (pay, status, b["id"]))
+            conn.execute("UPDATE bets SET payout=%s, status=%s WHERE id=%s", (pay, status, b["id"]))
             if pay > 0:
                 change_balance(conn, b["user_id"], pay, "payout", f"round:{round_id}:bet:{b['id']}")
 
         drop_npc_plans(conn, round_id)
         conn.execute(
-            "UPDATE rounds SET status='settled', winner_seats=?, house_take=? WHERE id=?",
+            "UPDATE rounds SET status='settled', winner_seats=%s, house_take=%s WHERE id=%s",
             (json.dumps(sorted(winners)), house_take, round_id),
         )
         return {"outcome": "settled", "house_take": house_take,
@@ -599,14 +598,27 @@ def cancel_round(round_id: int):
         r = get_round(conn, round_id)
         if r["status"] in ("settled", "cancelled"):
             raise HTTPException(409, f"Round already {r['status']}")
-        for b in conn.execute(
-                "SELECT id, user_id, amount FROM bets WHERE round_id=?", (round_id,)).fetchall():
+        for b in fetchall(
+                conn, "SELECT id, user_id, amount FROM bets WHERE round_id=%s", (round_id,)):
             change_balance(conn, b["user_id"], b["amount"], "refund", f"round:{round_id}:bet:{b['id']}")
-            conn.execute("UPDATE bets SET payout=?, status='refunded' WHERE id=?",
+            conn.execute("UPDATE bets SET payout=%s, status='refunded' WHERE id=%s",
                          (b["amount"], b["id"]))
         drop_npc_plans(conn, round_id)
-        conn.execute("UPDATE rounds SET status='cancelled' WHERE id=?", (round_id,))
+        conn.execute("UPDATE rounds SET status='cancelled' WHERE id=%s", (round_id,))
         return round_view(conn, get_round(conn, round_id))
+
+
+@app.get("/health/db")
+def health_db():
+    """Connectivity probe for ops / smoke scripts."""
+    from db import ping
+    from supabase_client import api_smoke
+
+    try:
+        pg = ping()
+    except Exception as e:  # noqa: BLE001
+        pg = {"ok": False, "error": str(e)}
+    return {"postgres": pg, "supabase_api": api_smoke()}
 
 
 # --------------------------------------------------------------------------- #
@@ -617,14 +629,9 @@ def cancel_round(round_id: int):
 #     POST /rounds/{id}/lock  -> when the hand starts
 #     POST /rounds/{id}/settle {"winner_seats":[3]}  -> when the hand ends
 #
-# Option B: if both live in the same Python process, call the logic directly,
-# e.g. from your game loop:
-#
-#     from main import tx, get_round, compute_payouts   # or refactor settle into a function
-#
 # TODO ideas:
 #   - WebSocket broadcast of round_view() after every bet so the UI updates live
-#   - Real auth (JWT) in current_user_id(); real payments in deposit()
+#   - Real auth (JWT) in current_user_id(); link sessions.auth_user_id to Supabase Auth
 #   - Per-user exposure limits, responsible-gambling limits, KYC/age checks
-#   - Move to Postgres (use SELECT ... FOR UPDATE instead of BEGIN IMMEDIATE)
-#   - Unit tests for compute_payouts (ties, single bettor, no winner bets, rounding)
+#   - SELECT … FOR UPDATE on user rows inside change_balance under high concurrency
+#   - Tighten RLS; keep FastAPI on SUPABASE_DB_URL (bypasses RLS as table owner) or service role

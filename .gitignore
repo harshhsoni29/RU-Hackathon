@@ -1,1 +1,15 @@
-__pycache__/GAMBA.cpython-314.pyc
+__pycache__/
+**/__pycache__/
+**/.pytest_cache/
+backend/.env
+fly-poker/.env
+backend/betting.db
+**/*.db
+fly-poker/dist/
+fly-poker/.party-store/
+.party-store/
+.vercel
+.DS_Store
+node_modules/
+.agents/
+skills-lock.json

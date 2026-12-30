@@ -11,6 +11,7 @@ import { createBrain, NODES, CIRCUIT_META } from './brains/circuit.js';
 import { createNeuromodulators } from './brains/neuromodulators.js';
 import {
   FLIES,
+  DEFAULT_STYLES,
   DEALER,
   STYLE_META,
   resolveStyles,
@@ -214,8 +215,9 @@ export function createTable(config = {}) {
   const startingStack = config.startingStack == null ? 1000 : Math.round(config.startingStack);
   if (!(smallBlind > 0) || !(bigBlind > smallBlind)) throw new Error('blinds must satisfy 0 < small blind < big blind');
   if (startingStack < bigBlind) throw new Error('starting stack must cover the big blind');
-  const loaded = resolveStyles(config.styles);
-  const flies = FLIES.map((meta, seat) => {
+  const roster = Array.isArray(config.flies) && config.flies.length >= 2 ? config.flies : FLIES;
+  const loaded = resolveStyles(config.styles, roster);
+  const flies = roster.map((meta, seat) => {
     const brain = createBrain();
     return {
     id: meta.id,
@@ -240,8 +242,8 @@ export function createTable(config = {}) {
       lastFrozen: null,
       since: null,
     },
-    model: Object.fromEntries(FLIES.filter((other) => other.id !== meta.id).map((other) => [other.id, emptyModel()])),
-    mimic: meta.style === 'copycat' ? emptyMimic(FLIES.filter((other) => other.id !== meta.id).map((other) => other.id)) : null,
+    model: Object.fromEntries(roster.filter((other) => other.id !== meta.id).map((other) => [other.id, emptyModel()])),
+    mimic: meta.style === 'copycat' ? emptyMimic(roster.filter((other) => other.id !== meta.id).map((other) => other.id)) : null,
     stats: emptyStats(),
     lastDecision: null,
     lastActivity: null,
@@ -256,9 +258,9 @@ export function createTable(config = {}) {
     smallBlind,
     bigBlind,
     startingStack,
-    chipConstant: startingStack * FLIES.length,
-    button: -1,
-    handNumber: 0,
+    chipConstant: startingStack * roster.length,
+    button: config.button == null ? -1 : ((config.button - 1 + roster.length) % roster.length),
+    handNumber: config.handNumber == null ? 0 : Math.max(0, (config.handNumber | 0) - 1),
     phase: 'between',
     hand: null,
     flies,
@@ -269,6 +271,7 @@ export function createTable(config = {}) {
     message: null,
     stylesSource: loaded.source,
     stylesWarning: loaded.warning,
+    seq: 0,
   };
 }
 
@@ -280,6 +283,7 @@ export function dealHand(table) {
     table.message = 'Not enough chips to deal';
     return table;
   }
+  table.seq = (table.seq || 0) + 1;
   const button = nextIndex(table.button, table.flies.length, (i) => table.flies[i].stack > 0);
   const players = table.flies.map((fly) => ({
     id: fly.id,
@@ -427,6 +431,7 @@ function blankResult(table) {
 export function step(table) {
   if (!table.hand || table.phase !== 'betting') return null;
   const hand = table.hand;
+  table.seq = (table.seq || 0) + 1;
   hand.actionCount += 1;
   if (hand.actionCount > 240) throw new Error('hand exceeded the action cap');
   const seat = hand.actor;
@@ -451,6 +456,7 @@ export function step(table) {
   shown.amount = applied.amount;
   shown.raiseTo = applied.raiseTo;
   shown.allIn = applied.allIn;
+  shown.seen = seenBy(table, ctx);
   fly.lastDecision = shown;
   fly.lastActivity = decision.activity.slice();
   const frozen = decide({
@@ -716,12 +722,23 @@ export function getPublicState(table) {
   };
 }
 
+/** The cards and stakes in front of a fly when it decided. */
+function seenBy(table, ctx) {
+  return { handNumber: table.handNumber, hole: toCards(ctx.hole), board: toCards(ctx.board), stack: ctx.stack, opponents: ctx.opponents, facing: ctx.facingName };
+}
+
 function situationOf(table, fly, decision) {
   const player = table.hand?.players?.[fly.seat];
+  const seen = decision?.seen;
   return {
-    street: table.hand?.street || decision?.street || null,
-    hole: player ? toCards(player.hole) : [],
-    board: table.hand ? toCards(table.hand.board) : [],
+    street: decision?.street || table.hand?.street || null,
+    handNumber: seen?.handNumber ?? null,
+    current: Boolean(seen && seen.handNumber === table.handNumber),
+    stack: seen?.stack ?? null,
+    opponents: seen?.opponents ?? null,
+    facing: seen?.facing ?? null,
+    hole: seen ? seen.hole : player ? toCards(player.hole) : [],
+    board: seen ? seen.board : table.hand ? toCards(table.hand.board) : [],
     legal: Array.isArray(decision?.legal) ? decision.legal.slice() : [],
     executed: decision?.action || null,
     logits: decision?.logits ? { ...decision.logits } : null,
@@ -754,14 +771,14 @@ function unit(value) {
 function rememberProfile(table, fly, handNumber, stack, learned) {
   if (!Array.isArray(fly.profileHistory)) fly.profileHistory = [];
   const profile = strategyProfile(table, fly);
-  const rewire = (learned?.deltas || [])
-    .filter((d) => String(d.parameter).startsWith('gain:'))
-    .reduce((sum, d) => sum + Math.abs(Number(d.delta) || 0), 0);
+  const rewire = learned?.rewire || 0;
   fly.profileHistory.push({
     handNumber,
     values: profile.axes.map((axis) => axis.value),
     stack,
+    delta: learned?.chipsDelta ?? 0,
     rewire,
+    mood: { ...fly.neuromodulators },
     follow: fly.mimic ? followShares(fly.mimic) : null,
   });
   if (fly.profileHistory.length > 60) fly.profileHistory.shift();
@@ -799,7 +816,9 @@ function strategyProfile(table, fly) {
       handNumber: row.handNumber,
       values: row.values.slice(),
       stack: row.stack,
+      delta: row.delta,
       rewire: row.rewire,
+      mood: row.mood ? { ...row.mood } : null,
       follow: row.follow ? { ...row.follow } : null,
     })) : [],
     note: observed
@@ -854,8 +873,10 @@ export function getFlyInspection(table, flyId) {
   if (table.phase === 'betting' && table.hand && table.hand.actor === fly.seat) {
     const legal = legalActions(table.hand, fly.seat);
     if (legal.length > 0) {
-      const live = decide(followContext(table, fly, buildContext(table, fly.seat, legal)));
+      const ctx = followContext(table, fly, buildContext(table, fly.seat, legal));
+      const live = decide(ctx);
       decision = publicDecision(live);
+      decision.seen = seenBy(table, ctx);
       decision.live = true;
       activity = live.activity;
     }
@@ -863,7 +884,7 @@ export function getFlyInspection(table, flyId) {
   if (!decision && fly.lastDecision) decision = { ...fly.lastDecision, live: false };
   if (!activity || activity.length !== NODES.length) activity = new Array(NODES.length).fill(0);
   const names = Object.fromEntries(table.flies.map((item) => [item.id, item.name]));
-  const meta = STYLE_META[fly.style];
+  const meta = STYLE_META[fly.style] || { label: fly.style };
   return {
     id: fly.id,
     name: fly.name,
@@ -874,7 +895,6 @@ export function getFlyInspection(table, flyId) {
     playstyle: {
       key: fly.style,
       label: meta.label,
-      summary: meta.summary,
       vpip: fly.params.vpip,
       pfr: fly.params.pfr,
       aggression: fly.params.aggression,
@@ -883,7 +903,11 @@ export function getFlyInspection(table, flyId) {
       learnRate: fly.params.learnRate,
       base: { ...fly.base },
       current: { ...fly.params },
+      played: { ...playedParams(table, fly) },
     },
+    stack: fly.stack,
+    bigBlind: table.bigBlind,
+    stats: publicStats(fly),
     neuromodulators: { ...fly.neuromodulators },
     profile: strategyProfile(table, fly),
     decision,
@@ -891,11 +915,12 @@ export function getFlyInspection(table, flyId) {
     activity: activity.slice(),
     situation: situationOf(table, fly, decision),
     policyCompare: compareOf(fly),
-    edges: fly.brain.edges.map((edge) => ({
+    edges: fly.brain.edges.map((edge, i) => ({
       from: NODES[edge.from].id,
       to: NODES[edge.to].id,
       sign: edge.sign,
       gain: edge.gain,
+      start: fly.frozenBrain?.edges[i]?.gain ?? edge.gain,
     })),
     learning: {
       last: fly.learningLog[0] || null,
@@ -910,4 +935,62 @@ export function getFlyInspection(table, flyId) {
     circuit: { ...CIRCUIT_META },
     mimic: mimicView(table, fly),
   };
+}
+
+function fnv1a(text) {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+/** Compact, JSON-safe fingerprint of the live table. Enough to verify two replays agree. */
+export function snapshotTable(table) {
+  const hand = table.phase === 'betting' ? table.hand : null;
+  const show = table.showcase;
+  return {
+    seed: table.seed,
+    seq: table.seq || 0,
+    handNumber: table.handNumber,
+    phase: table.phase,
+    button: table.button,
+    ids: table.flies.map((fly) => fly.id),
+    stacks: table.flies.map((fly) => fly.stack),
+    street: hand ? hand.street : show ? show.street : null,
+    board: hand ? hand.board.slice() : show ? show.board.slice() : [],
+    holes: hand ? hand.players.map((p) => p.hole.slice()) : show ? show.holes.map((h) => h.slice()) : [],
+    bets: hand ? hand.players.map((p) => p.totalCommitted) : [],
+    actor: hand ? hand.actor : -1,
+    winners: (table.lastSettlement?.winners || []).map((row) => row.id),
+  };
+}
+
+export function hashTable(table) {
+  return fnv1a(JSON.stringify(snapshotTable(table)));
+}
+
+/**
+ * Advance a table without animation until `seq` ticks (deals plus actions) have been applied.
+ * Late joiners rebuild the live hand from seed + lineup + seq.
+ */
+export function fastForward(table, seq) {
+  const target = Math.min(Number(seq) || 0, 1e6);
+  while ((table.seq || 0) < target) {
+    const before = table.seq || 0;
+    if (table.phase === 'betting') step(table);
+    else dealHand(table);
+    if ((table.seq || 0) === before) break;
+  }
+  return table;
+}
+
+export function replayTable(config, seq) {
+  return fastForward(createTable(config), seq);
+}
+
+/** Built-in style numbers for a roster. Pass as config.styles so Node and browsers play alike. */
+export function sharedStyles(roster = FLIES) {
+  return Object.fromEntries(roster.map((fly) => [fly.id, { ...(DEFAULT_STYLES[fly.id] || DEFAULT_STYLES.vera) }]));
 }

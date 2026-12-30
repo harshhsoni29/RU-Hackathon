@@ -1,0 +1,10 @@
+/* Default type roles for Full Houseflies. Fonts load from tokens.css. */
+
+.type-label {
+  font-family: var(--font-text);
+  font-size: var(--type-label);
+  font-weight: 700;
+  line-height: var(--leading-label);
+  letter-spacing: var(--track-label);
+  text-transform: uppercase;
+}

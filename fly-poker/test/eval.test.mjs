@@ -13,7 +13,7 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { FLIES } from "../src/contract.js";
+import { FLIES, FLY_CATALOG, pickLineup, createTable, getPublicState } from "../src/contract.js";
 import { parseCodes } from "../src/poker/cards.js";
 import { applyAction, legalActions } from "../src/poker/betting.js";
 import { CATEGORY, evaluate } from "../src/poker/evaluator.js";
@@ -135,6 +135,25 @@ test("cannot check when facing a bet", () => {
 test("contract.js includes fly ids vera, buzz, nib, callie, mani", () => {
   const ids = FLIES.map((fly) => fly.id);
   assert.deepEqual(ids, FLY_IDS);
+});
+
+test("catalog rotates a six-fly lineup that still builds a table", () => {
+  assert.ok(FLY_CATALOG.length > FLIES.length);
+  let t = 0.17;
+  const rand = () => {
+    t = (t * 9301 + 49297) % 233280 / 233280;
+    return t;
+  };
+  const lineup = pickLineup(rand);
+  assert.equal(lineup.length, 6);
+  assert.ok(lineup.some((fly) => fly.id === "soni"));
+  assert.equal(new Set(lineup.map((fly) => fly.id)).size, 6);
+  const state = getPublicState(createTable({ seed: 7, flies: lineup }));
+  assert.equal(state.seats.length, 6);
+  assert.deepEqual(
+    state.seats.map((seat) => seat.id),
+    lineup.map((fly) => fly.id),
+  );
 });
 
 function seatState({ currentBet, streetBet }) {

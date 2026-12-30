@@ -40,8 +40,15 @@ $web = $null
 try {
     $api = Start-Process $py -ArgumentList '-m', 'uvicorn', 'main:app', '--port', '8000' `
         -WorkingDirectory (Join-Path $root 'backend') -NoNewWindow -PassThru
-    $web = Start-Process $py -ArgumentList '-m', 'http.server', '5173', '--bind', '127.0.0.1' `
-        -WorkingDirectory (Join-Path $root 'fly-poker') -NoNewWindow -PassThru
+    # server.mjs also serves the AI explanations in the brain panel.
+    if (Get-Command node -ErrorAction SilentlyContinue) {
+        $env:PORT = '5173'
+        $web = Start-Process node -ArgumentList 'server.mjs' `
+            -WorkingDirectory (Join-Path $root 'fly-poker') -NoNewWindow -PassThru
+    } else {
+        $web = Start-Process $py -ArgumentList '-m', 'http.server', '5173', '--bind', '127.0.0.1' `
+            -WorkingDirectory (Join-Path $root 'fly-poker') -NoNewWindow -PassThru
+    }
 
     Start-Sleep -Seconds 2
     $url = 'http://127.0.0.1:5173/'

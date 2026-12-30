@@ -1,0 +1,32 @@
+.house-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1 1 0;
+  min-width: 0;
+  pointer-events: auto;
+}
+.house-bar[hidden] { display: none; }
+.house-bar button { flex: none; white-space: nowrap; }
+.house-bar p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  min-width: 0;
+  margin: 0;
+  font: 700 15px/1.2 var(--font-text);
+  font-variant-numeric: tabular-nums lining-nums;
+  color: var(--ink-2);
+}
+.house-bar b { font: 400 16px/1.2 var(--font-display); text-transform: uppercase; color: var(--cream); white-space: nowrap; }
+.house-on #hud :is(.controls, [data-howto], [data-help], [data-reset-confirm], .bet-skip, .bet-reopen) { display: none !important; }
+.house-on #hud .dock-top { flex-wrap: nowrap; }
+.house-on #hud .bet-bar { flex: none; }
+@media (max-width: 800px) {
+  .house-bar { gap: 8px; }
+  .house-bar button { padding-inline: 10px; font-size: 13px; }
+  .house-bar p { flex-direction: column; font-size: 13px; }
+  .house-bar b { font-size: 13px; }
+}
+.house-on #hud .brain-hint { display: none !important; }

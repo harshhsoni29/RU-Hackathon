@@ -1,19 +1,28 @@
 import * as THREE from 'three';
 import {
-  FLIES,
   createTable,
   dealHand,
   getFlyInspection,
   getPublicState,
+  pickLineup,
   step,
 } from './contract.js';
-import { placeCast, setFlyEmote } from './ui/flies.js';
+import { mountParty } from './party/index.js';
+import { createPartyGame } from './party/bridge.js';
+import { castLabelAt, placeCast, setCastHover, setFlyEmote } from './ui/flies.js';
 import { mountHud } from './ui/hud.js';
 import { TABLE, createRailView } from './ui/room.js';
+import { fontsReady } from './ui/world/palette.js';
 import { mountTitle } from './ui/title.js';
+import { mountSound, sfx, watchPanel } from './ui/sound.js';
+import { actionCue } from './ui/sound-cues.js';
+import { mountFlyGuide } from './ui/flyguide.js';
 import { mountBetView } from './ui/betview.js';
-import { mountEmoteKey } from './ui/emotekey.js';
 import { initBetting } from './ui/betting.js';
+import { createBettingClient } from './betting/client.js';
+import { mountHouse } from './house/client.js';
+import { morphBusy, mountUx } from './ui/ux.js';
+import { mountType } from './ui/type/index.js';
 
 const boot = document.getElementById('boot');
 const canvas = document.getElementById('view');
@@ -21,7 +30,9 @@ const canvas = document.getElementById('view');
 function fail(error) {
   console.error(error);
   boot.hidden = false;
-  boot.textContent = error?.message || String(error);
+  const label = boot.querySelector('[data-boot-label]');
+  if (label) label.textContent = error?.message || String(error);
+  else boot.textContent = error?.message || String(error);
 }
 
 async function loadOptional(path) {
@@ -33,8 +44,28 @@ async function loadOptional(path) {
   }
 }
 
+/** A browser may still hold an index.html cached by the old static server. Swap it for the current one once. */
+async function refreshStalePage() {
+  if (document.querySelector('link[href$="brain.css"]')) return;
+  try {
+    if (sessionStorage.getItem('fly-refreshed')) return;
+    sessionStorage.setItem('fly-refreshed', '1');
+    await fetch(location.href, { cache: 'reload' });
+    location.reload();
+    await new Promise(() => {});
+  } catch { /* carry on with the page we have */ }
+}
+
 function isPromise(value) {
   return Boolean(value && typeof value.then === 'function');
+}
+
+/** Changes whenever getFlyInspection would say something new, so callers can skip rebuilding it. */
+function inspectionKey(table, flyId) {
+  const fly = table.flies.find((item) => item.id === flyId);
+  if (!fly) return '';
+  const acting = table.phase === 'betting' && table.hand?.actor === fly.seat;
+  return [table.seed, flyId, fly.policyCompare.decisions, fly.stats.handsPlayed, table.handNumber, acting ? table.hand.actionCount : '-'].join('|');
 }
 
 function liveSeed() {
@@ -44,14 +75,17 @@ function liveSeed() {
 }
 
 try {
+  await refreshStalePage();
   const [dealMod, chipMod, brainMod] = await Promise.all([
     loadOptional('./ui/deal.js'),
     loadOptional('./ui/chips.js'),
     loadOptional('./ui/brain.js'),
   ]);
 
+  await Promise.all([fontsReady, mountType()]);
   const view = createRailView(canvas);
-  const cast = placeCast(view.scene, FLIES);
+  let lineup = pickLineup(() => Math.random());
+  let cast = placeCast(view.scene, lineup);
   const brainRoot = document.createElement('div');
   brainRoot.id = 'brain';
   document.body.appendChild(brainRoot);
@@ -64,7 +98,16 @@ try {
     camera: view.camera,
     scene: view.scene,
     table: TABLE,
-    seats: cast.seats.map((seat) => ({
+    seats: [],
+    dealer: { position: { x: 0, y: 0, z: 0 } },
+    deck: view.anchors.deck,
+    boardAnchor: view.anchors.board,
+    potAnchor: view.anchors.pot,
+  };
+
+  function syncSeatDeps() {
+    layerDeps.seats = cast.seats.map((seat) => ({
+      index: seat.index ?? cast.seats.indexOf(seat),
       id: seat.id,
       name: seat.name,
       color: seat.color,
@@ -73,18 +116,16 @@ try {
       // Hole-card faces point along outward, toward that fly. Backs point inward.
       outward: seat.outward,
       cardAnchor: seat.cardAnchor,
-    })),
-    dealer: {
+    }));
+    layerDeps.dealer = {
       position: {
         x: cast.dealer.pivot.position.x,
         y: cast.dealer.pivot.position.y,
         z: cast.dealer.pivot.position.z,
       },
-    },
-    deck: view.anchors.deck,
-    boardAnchor: view.anchors.board,
-    potAnchor: view.anchors.pot,
-  };
+    };
+  }
+  syncSeatDeps();
   if (dealMod?.createDealLayer) {
     try {
       dealLayer = dealMod.createDealLayer(view.scene, layerDeps);
@@ -108,19 +149,58 @@ try {
   }
 
   const hud = mountHud();
-  mountEmoteKey();
+  mountUx();
   mountBetView(view, {
     getDealModule: () => dealMod,
     getDealLayer: () => dealLayer,
   });
 
   // Backend seat N is the Nth fly. betting.js needs the HUD's dock and header mounted first.
-  const betting = initBetting({ playerNames: FLIES.map((fly) => fly.name) });
-  const seatOf = (flyId) => FLIES.findIndex((fly) => fly.id === flyId) + 1;
+  let anteClear = false;
+  function clearAnteTable() {
+    if (partyGame?.active || table.phase === 'betting') return;
+    anteClear = true;
+    winners.clear();
+    const state = refresh();
+    runDealAnimation(state);
+  }
+  const soloTransport = createBettingClient({ search: location.search });
+  const gate = { solo: soloTransport, current: soloTransport };
+  const bettingTransport = {
+    get kind() { return gate.current.kind; },
+    snapshot: (...args) => gate.current.snapshot(...args),
+    latest: (...args) => gate.current.latest(...args),
+    openRound: (...args) => gate.current.openRound(...args),
+    lock: (...args) => gate.current.lock(...args),
+    settle: (...args) => gate.current.settle(...args),
+    cancel: (...args) => gate.current.cancel(...args),
+    placeBet: (...args) => gate.current.placeBet(...args),
+    withdraw: (...args) => gate.current.withdraw(...args),
+    rebuy: (...args) => gate.current.rebuy(...args),
+    setBalance: (...args) => gate.current.setBalance(...args),
+    resetBankroll: (...args) => gate.current.resetBankroll(...args),
+    deposit: (...args) => gate.current.deposit(...args),
+  };
+  const betting = initBetting({
+    transport: bettingTransport,
+    playerNames: lineup.map((fly) => fly.name),
+    onDeal: function dealSoon() {   // auto-play deals by itself
+      if (auto) return;
+      if (busy) setTimeout(dealSoon, 60);
+      else hud.dealButton?.click();
+    },
+    onWindowOpen: () => clearAnteTable(),
+  });
+  let seatOf = (flyId) => lineup.findIndex((fly) => fly.id === flyId) + 1;
   /** Auto-play: how long a finished hand stays on screen before the "!" bet prompt. */
   const HOLD_MS = 2500;
   let wasLive = false;
   let betDeadline = 0;
+
+  const guide = mountFlyGuide();
+  const openGuide = (id, opener) => guide.open(id, { seated: lineup.map((fly) => fly.id), opener });
+  const guideTab = hud.root.querySelector('[data-guide-open]');
+  guideTab.addEventListener('click', () => openGuide(selectedId, guideTab));
 
   const title = mountTitle(() => {
     entered = true;
@@ -128,37 +208,54 @@ try {
     view.controls.reset();
     hud.show();
     betting.openWindow({ stillWanted: () => !wasLive });
-  });
+  }, lineup, openGuide);
+  watchPanel(brain);
   view.controls.autoRotate = true;
   view.controls.autoRotateSpeed = 0.6;
 
-  let table = createTable({ seed: liveSeed() });
+  let table = createTable({ seed: liveSeed(), flies: lineup });
   let entered = false;
+  let partyGame = null;
   let auto = false;
   let busy = false;
   let timer = 0;
   let selectedId = null;
+  let shownKey = '';
   const winners = new Set();
+  let boardShown = 0;
 
   /** A hand just ended: settle bets on the winning seats, then reopen betting when playing by hand. */
   function settleBets(state) {
+    if (partyGame?.active) {
+      wasLive = state.handLive;
+      return;
+    }
     if (wasLive && !state.handLive) {
       const seats = (state.lastSettlement?.winners || []).map((w) => seatOf(w.id)).filter(Boolean);
-      betting.settle([...new Set(seats)]).then(() => {
-        if (!wasLive && !auto) betting.openWindow({ stillWanted: () => !wasLive && !auto });
+      betting.settle([...new Set(seats)]).then(async () => {
+        while (busy) await new Promise((resolve) => setTimeout(resolve, 40));
+        if (!wasLive && !auto) betting.openWindow({ holdResult: true, stillWanted: () => !wasLive && !auto });
       });
     }
     wasLive = state.handLive;
   }
 
-  function refresh() {
-    const state = getPublicState(table);
-    cast.updateTags(state, winners);
+  function refresh(visual = null) {
+    const overlay = visual
+      || (anteClear && !partyGame?.active && table.phase !== 'betting'
+        ? { showcase: null, lastSettlement: null }
+        : null);
+    const state = getPublicState(overlay ? { ...table, ...overlay } : table);
+    cast.updateTags(state, anteClear && !partyGame?.active ? [] : winners);
     hud.render(state, { busy, selectedId });
     settleBets(state);
     if (selectedId && brain && !brain.hidden && brain.classList.contains('is-open') && brainMod?.showBrain) {
       try {
-        brainMod.showBrain(brain, getFlyInspection(table, selectedId));
+        const key = inspectionKey(table, selectedId);
+        if (key !== shownKey) {
+          shownKey = key;
+          brainMod.showBrain(brain, getFlyInspection(table, selectedId));
+        }
       } catch (error) {
         console.warn('showBrain failed', error);
       }
@@ -207,26 +304,33 @@ try {
   }
 
   async function playDeal() {
-    await betting.lock();
+    await betting.lock();   // waits at most 1.5s on a slow betting server
+    anteClear = false;
     winners.clear();
     dealHand(table);
+    boardShown = 0;
     const state = refresh();
+    sfx('deal');
     await runDealAnimation(state);
   }
 
-  async function playStep() {
-    const action = step(table);
+  async function playStep(action = step(table)) {
     rememberWinners(action);
     const state = refresh();
+    sfx(actionCue(action));
+    const shown = state.board?.length || 0;
+    if (shown > boardShown) setTimeout(() => sfx('card'), 120);
+    boardShown = shown;
+    if (action?.handEnded && !partyGame?.active) sfx('pot');
     const kind = action?.action;
     if (action?.flyId && (kind === 'fold' || kind === 'check' || kind === 'call' || kind === 'bet' || kind === 'raise')) {
-      setFlyEmote(action.flyId, kind);
+      setFlyEmote(action.flyId, action.allIn ? 'allin' : kind);
     }
     for (const winner of action?.winners || []) {
       if (winner?.id) setFlyEmote(winner.id, 'win');
     }
     for (const seat of state.seats) {
-      if (seat.stack === 0) setFlyEmote(seat.id, 'bust');
+      if (seat.stack === 0 && !(state.handLive && seat.allIn)) setFlyEmote(seat.id, 'bust');
     }
     await Promise.all([
       runChipAnimation(action, state),
@@ -293,12 +397,25 @@ try {
     if (auto) timer = setTimeout(tick, hud.delayMs());
   }
 
-  function openBrain(id) {
+  function openBrain(id, source) {
     if (!entered || !id) return;
     selectedId = id;
     refresh();
     if (!brain || !brainMod?.showBrain) return;
     try {
+      const plate = source || document.querySelector(`button[data-fly="${id}"]`);
+      if (plate && brain && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        const ghost = plate.cloneNode(true);
+        const from = plate.getBoundingClientRect();
+        ghost.style.cssText = `position:fixed;left:${from.left}px;top:${from.top}px;width:${from.width}px;height:${from.height}px;z-index:45;pointer-events:none;transition:transform 260ms cubic-bezier(0.22,1,0.36,1),opacity 260ms;`;
+        document.body.append(ghost);
+        requestAnimationFrame(() => {
+          ghost.style.transform = 'translateY(-28svh) scale(1.08)';
+          ghost.style.opacity = '0';
+        });
+        setTimeout(() => ghost.remove(), 280);
+      }
+      shownKey = inspectionKey(table, id);
       brainMod.showBrain(brain, getFlyInspection(table, id));
     } catch (error) {
       hud.setError(error.message);
@@ -306,14 +423,15 @@ try {
   }
 
   hud.onDeal(async () => {
-    if (!entered || busy) return;
+    if (!entered || busy || partyGame?.active) return;
     stopAuto();
     hud.setError('');
     if (!getPublicState(table).canDeal) return;
     busy = true;
+    hud.dealButton?.classList.add('is-acting');
     refresh();
     try {
-      await playDeal();
+      await morphBusy(hud.dealButton, () => playDeal());
     } catch (error) {
       hud.setError(error.message);
     } finally {
@@ -323,7 +441,7 @@ try {
   });
 
   hud.onNext(async () => {
-    if (!entered || busy) return;
+    if (!entered || busy || partyGame?.active) return;
     stopAuto();
     hud.setError('');
     if (!getPublicState(table).handLive) return;
@@ -340,22 +458,30 @@ try {
   });
 
   hud.onAuto(() => {
-    if (!entered) return;
+    if (!entered || partyGame?.active) return;
     if (auto) {
+      sfx('pause');
       stopAuto();
       return;
     }
     hud.setError('');
     auto = true;
+    sfx('play');
     hud.setAuto(true);
     tick();
   });
 
   hud.onReset(() => {
-    if (!entered || busy) return;
+    if (!entered || busy || partyGame?.active) return;
     stopAuto();
     hud.setError('');
-    table = createTable({ seed: liveSeed() });
+    lineup = pickLineup(() => Math.random());
+    cast = placeCast(view.scene, lineup);
+    syncSeatDeps();
+    seatOf = (flyId) => lineup.findIndex((fly) => fly.id === flyId) + 1;
+    betting.setPlayers(lineup.map((fly) => fly.name));
+    table = createTable({ seed: liveSeed(), flies: lineup });
+    anteClear = false;
     winners.clear();
     wasLive = false;
     betDeadline = 0;
@@ -369,10 +495,17 @@ try {
   hud.onSelect(openBrain);
 
   window.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape' || !brain || !brainMod?.hideBrain) return;
-    brainMod.hideBrain(brain);
-    selectedId = null;
-    refresh();
+    if (event.key === 'Escape') {
+      if (!brain || !brainMod?.hideBrain) return;
+      brainMod.hideBrain(brain);
+      selectedId = null;
+      refresh();
+      return;
+    }
+    if (!entered || partyGame?.active || event.target.closest('input, textarea, select')) return;
+    if (event.key === 'd' || event.key === 'D') hud.root.querySelector('[data-deal]')?.click();
+    if (event.key === 'n' || event.key === 'N') hud.root.querySelector('[data-next]')?.click();
+    if (event.key === 'a' || event.key === 'A') hud.root.querySelector('[data-auto]')?.click();
   });
 
   const raycaster = new THREE.Raycaster();
@@ -380,6 +513,8 @@ try {
   let pointer = null;
 
   function pickFly(clientX, clientY) {
+    const tagged = castLabelAt(clientX, clientY);
+    if (tagged) return tagged;
     const rect = canvas.getBoundingClientRect();
     ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
@@ -408,22 +543,88 @@ try {
     const id = pickFly(event.clientX, event.clientY);
     if (id) openBrain(id);
   });
+  canvas.addEventListener('pointermove', (event) => {
+    if (title.isOpen() || event.pointerType === 'touch' || event.buttons) return;
+    const id = pickFly(event.clientX, event.clientY);
+    canvas.style.cursor = id ? 'pointer' : '';
+    setCastHover(id);
+  });
+  canvas.addEventListener('pointerleave', () => {
+    canvas.style.cursor = '';
+    setCastHover(null);
+  });
   canvas.addEventListener('contextmenu', (event) => event.preventDefault());
 
+  let redraw = true;
   window.addEventListener('resize', () => {
+    redraw = true;
     view.resize();
     cast.faceTable();
   });
 
   function frame(time) {
     requestAnimationFrame(frame);
+    // The brain panel covers the table, so hold the last frame until it closes.
+    if ((brain?.classList.contains('is-open') || guide.isOpen) && !redraw) return;
+    redraw = false;
     view.controls.update();
-    cast.tick(time);
-    view.renderer.render(view.scene, view.camera);
+    cast.tick(time, view.camera);
+    view.backdrop.tick(time);
+    view.render(time);
+  }
+
+  partyGame = createPartyGame({
+    title, hud, view, betting, winners, stopAuto, refresh,
+    getTable: () => table,
+    setTable: (next) => { table = next; },
+    getLineup: () => lineup,
+    setLineup(next) {
+      lineup = next;
+      cast = placeCast(view.scene, lineup);
+      syncSeatDeps();
+      seatOf = (flyId) => lineup.findIndex((fly) => fly.id === flyId) + 1;
+      betting.setPlayers(lineup.map((fly) => fly.name));
+    },
+    setEntered: (on) => { entered = on; },
+    closeBrain() {
+      selectedId = null;
+      if (brain && brainMod?.hideBrain) brainMod.hideBrain(brain);
+    },
+    openBrain: (id) => openBrain(id),
+    animateDeal: (state, { silent = false } = {}) => {
+      boardShown = 0;
+      if (!silent) sfx('deal');
+      return runDealAnimation(state);
+    },
+    animateStep: playStep,
+  });
+  mountParty({ title, hud, game: partyGame, guide });
+  mountHouse({ title, hud, game: partyGame, betting, gate });
+  mountSound();
+
+  if (new URLSearchParams(location.search).has('audit')) {
+    window.__flyAudit = () => {
+      const state = getPublicState(table);
+      const holes = dealLayer?.cards?.filter((c) => c !== dealLayer.deck && c.kind === 'hole') ?? [];
+      return {
+        partyPhase: document.documentElement.dataset.party || 'solo',
+        handLive: state.handLive,
+        handNumber: state.handNumber,
+        cards3d: {
+          holes: holes.filter((c) => c.visible).length,
+          board: dealLayer?.cards?.filter((c) => c.visible && c.kind === 'board').length ?? 0,
+          total: dealLayer?.cards?.filter((c) => c.visible && c !== dealLayer.deck).length ?? 0,
+        },
+        plates: [...document.querySelectorAll('.plate .hand .pcard')].length,
+        statsDisplay: getComputedStyle(document.querySelector('.stats') || document.body).display,
+        errors: [],
+      };
+    };
   }
 
   view.resize();
   refresh();
+  try { view.renderer.compile(view.scene, view.camera); } catch { /* first frame will compile */ }
   requestAnimationFrame(frame);
   boot.remove();
 } catch (error) {

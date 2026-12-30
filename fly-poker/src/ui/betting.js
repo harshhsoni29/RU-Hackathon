@@ -1,37 +1,33 @@
-// Fly Poker betting, merged into the main HUD.
+// Betting UI in the main HUD. The house runs in the browser by default (src/betting/);
+// ?api=<url> opts into the remote API and ?dev=1 shows test controls.
 //
-// There is no separate betting screen any more. panels.js builds one column per fly in the
-// dock: a bet card on top ([data-bet-seat="N"]) and the fly's name plate underneath. This module
-// fills those bet cards with the house's fixed odds, a one-click "Bet" button and a "−" to take
-// money back, and adds a bankroll / chip picker / "Clear bets" to the dock ([data-bet-bar]) and
-// the round status to the header ([data-betline]). A winning bet pays stake x odds (split pots
-// divide that by the number of winners). Each card also shows how many NPC bettors are on that fly.
+//   const betting = initBetting({ playerNames, onDeal });
+//   betting.balance                  cents
+//   betting.onSettle(fn)             fn({ staked, returned, balance }) after every settled round; returns unsubscribe
+//   betting.resetBankroll(cents)     start over with exactly this much
+//   betting.setEnabled(false)        hide betting and stop opening rounds (party mode)
+//   betting.setRebuyEnabled(false)   no free restart when broke
 //
-//   import { initBetting } from './ui/betting.js';
-//   const betting = initBetting({ playerNames: FLIES.map((f) => f.name) });
-//   betting.onRoundUpdate(fn);   // react to round changes (e.g. highlight winners)
-//
-// Seat N in the backend is the Nth fly (seat = index + 1).
-//
-// Betting happens in short windows. openWindow() slides the bet cards and chips up from the bottom
-// of the dock and starts a skippable 10 s countdown; when it ends (or Skip is pressed) the round is
-// locked and the betting UI slides away until the next hand is over. During auto-play, offer() pops
-// up a "!" for 3 s instead; click it in time and a window opens, otherwise play carries on.
+// Seat N is the Nth fly. <html data-bet="hidden|open|prompt"> drives the CSS.
+
+import { sfx } from './sound.js';
+import { createBettingClient } from '../betting/client.js';
+import { HOUSE, roundCap } from '../betting/house.js';
+import { createPoller, createSession } from '../betting/session.js';
+import { describeResult, fitChip, fitStake, money, oddsText, payoutOf, paysText, slipSummary, splitStake } from '../betting/words.js';
 
 const DEFAULTS = {
-  apiBase: 'http://127.0.0.1:8000',
   playerNames: [],
-  pollMs: 600,           // fast enough that NPC bets visibly trickle in
-  windowSeconds: 10,     // length of a betting window
-  promptMs: 3000,        // how long the "!" stays up during auto-play
-  dev: new URLSearchParams(location.search).has('dev'),
+  windowSeconds: 15,
+  promptMs: 4000,
+  resultHoldMs: 2600,   // how long a result has the stage before the next window opens
+  resultMs: 6500,
+  onDeal: null,         // deal the next hand; falls back to the HUD's [data-deal]
+  onWindowOpen: null,   // solo table can clear the last hand once betting reopens
+  dev: new URLSearchParams(location.search).get('dev') === '1',
 };
-
-const CHIPS = [100, 500, 2500, 10000, 50000];   // cents: $1 $5 $25 $100 $500
-const MIN_BET = 100;
-const MAX_BET = 1_000_000;
-
-const money = (c) => '$' + (c / 100).toFixed(2).replace(/\.00$/, '');
+const CHIPS = [100, 500, 2500, 10000];
+const START = HOUSE.STARTING_BALANCE;
 
 function el(tag, cls, text) {
   const n = document.createElement(tag);
@@ -39,629 +35,646 @@ function el(tag, cls, text) {
   if (text !== undefined) n.textContent = text;
   return n;
 }
+function button(cls, text, onClick) {
+  const b = el('button', cls, text);
+  b.type = 'button';
+  b.addEventListener('click', onClick);
+  return b;
+}
+function text(node, value) { if (node.textContent !== value) node.textContent = value; }
+function restartAnim(node, cls) {
+  node.classList.remove(cls);
+  void node.offsetWidth;
+  node.classList.add(cls);
+}
 
 export function initBetting(options = {}) {
   const cfg = { ...DEFAULTS, ...options };
-  const seatCount = cfg.playerNames.length;
-  const state = {
-    userId: null,
-    balance: 0,
-    round: null,
-    myBets: [],
-    lastBets: [],          // bets from the most recent finished round, repeated by auto-play
-    stake: CHIPS[1],
-    toast: '',
-    toastKind: '',
-    result: null,
-    online: true,
+  const root = document.documentElement;
+  const transport = cfg.transport || createBettingClient({ search: location.search });
+  const remote = transport.kind !== 'local';
+  const session = createSession(transport, { players: cfg.playerNames, onChange: () => changed() });
+  const S = session.state;
+
+  const ui = {
+    enabled: true, rebuy: true, chip: CHIPS[1], phase: 'hidden',
+    left: 0, total: 0, tick: 0, lastTick: 0, promise: null, resolve: null,
+    offerResolve: null, offerTimer: 0, offered: false,
+    roundId: null, gen: 0, holding: null, result: null, resultTimer: 0, note: '', noteTimer: 0, busy: false,
   };
-  const listeners = [];
-  let engineKey = 'dev-engine-key';
-  let toastTimer = 0;
-  let resultTimer = 0;
+  const listeners = new Set();
 
-  // ---------------------------------------------------------------- API
-  async function api(path, { method = 'GET', body, headers = {} } = {}) {
-    const res = await fetch(cfg.apiBase + path, {
-      method,
-      headers: {
-        'Content-Type': 'application/json',
-        ...(state.userId ? { 'X-User-Id': String(state.userId) } : {}),
-        ...headers,
-      },
-      body: body ? JSON.stringify(body) : undefined,
-    });
-    const data = await res.json().catch(() => null);
-    if (!res.ok) {
-      const d = data && data.detail;
-      throw new Error(typeof d === 'string' ? d : 'Request failed (' + res.status + ')');
-    }
-    return data;
-  }
-
-  async function ensureUser() {
-    const saved = Number(localStorage.getItem('flypoker.userId'));
-    if (saved) {
-      try {
-        const u = await api('/users/' + saved);
-        state.userId = u.id;
-        state.balance = u.balance;
-        return;
-      } catch { /* backend was reset or user missing: create a new one */ }
-    }
-    const name = 'guest-' + Math.random().toString(36).slice(2, 8);
-    const u = await api('/users', { method: 'POST', body: { username: name } });
-    localStorage.setItem('flypoker.userId', String(u.id));
-    state.userId = u.id;
-    state.balance = u.balance;           // the server grants the starting bankroll
-  }
-
-  async function loadMyBets() {
-    if (!state.round) { state.myBets = []; return; }
-    const all = await api('/users/' + state.userId + '/bets');
-    state.myBets = all.filter((b) => b.round_id === state.round.id);
-  }
-
-  async function poll() {
-    try {
-      if (!state.userId) await ensureUser();
-      const prev = state.round;
-      const [round, user] = await Promise.all([
-        api('/rounds/latest'),
-        api('/users/' + state.userId),
-      ]);
-      state.online = true;
-      state.balance = user.balance;
-      state.round = round;
-
-      const roundChanged = (prev && prev.id) !== (round && round.id);
-      const statusChanged = prev && round && prev.id === round.id && prev.status !== round.status;
-      if (roundChanged) clearResult();
-      if (roundChanged || statusChanged) {
-        await loadMyBets();
-        if (statusChanged && (round.status === 'settled' || round.status === 'cancelled')) {
-          if (state.myBets.length) state.lastBets = state.myBets.map((b) => ({ seat: b.seat, amount: b.amount }));
-          showResult();
-        }
-      }
-      listeners.forEach((fn) => fn(round));
-    } catch (e) {
-      state.online = false;
-      state.offlineWhy = e.message;
-    }
-    render();
-  }
-
-  // ---------------------------------------------------------------- feedback
-  function say(text, kind = '') {
-    state.toast = text; state.toastKind = kind;
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { state.toast = ''; render(); }, 3500);
-    render();
-  }
-
-  function clearResult() { clearTimeout(resultTimer); state.result = null; }
-
-  function showResult() {
-    const r = state.round;
-    if (!state.myBets.length) return;
-    const staked = state.myBets.reduce((s, b) => s + b.amount, 0);
-    const paid = state.myBets.reduce((s, b) => s + (b.payout || 0), 0);
-    const winners = (r.winner_seats || []).map((s) => r.players[s - 1].name).join(' & ');
-    if (r.status === 'cancelled') {
-      state.result = { kind: 'refund', title: 'Hand called off', big: money(staked), sub: 'Your stake is back in your bankroll.' };
-    } else {
-      const net = paid - staked;
-      const tail = winners + ' took the pot.' + (paid > 0 ? ' ' + money(paid) + ' paid out.' : '');
-      if (net > 0) state.result = { kind: 'win', title: 'You won', big: '+' + money(net), sub: tail };
-      else if (net === 0) state.result = { kind: 'refund', title: 'Broke even', big: money(0), sub: tail };
-      else state.result = { kind: 'loss', title: paid > 0 ? 'Down on the hand' : 'Not this time', big: '-' + money(-net), sub: tail };
-    }
-    clearTimeout(resultTimer);
-    resultTimer = setTimeout(() => { state.result = null; render(); }, 7000);
-  }
-
-  // ---------------------------------------------------------------- actions
-  const nameOf = (seat) => (state.round && state.round.players[seat - 1] && state.round.players[seat - 1].name) || cfg.playerNames[seat - 1];
-  const hasActiveBets = () => state.myBets.some((b) => b.status === 'active');
-
-  function isOpen() {
-    const r = state.round;
-    return !!r && state.online && r.status === 'open' && !(r.closes_at && Date.now() / 1000 >= r.closes_at);
-  }
-
-  async function placeBet(seat) {
-    if (!isOpen()) return;
-    try {
-      const r = await api('/bets', {
-        method: 'POST',
-        body: { round_id: state.round.id, seat, amount: state.stake },
-      });
-      state.balance = r.balance;
-      state.round = r.round;
-      await loadMyBets();
-      say(money(state.stake) + ' on ' + nameOf(seat) + '. Good luck.', 'ok');
-    } catch (e) { say(e.message, 'err'); }
-  }
-
-  // Take money back while the window is open: `amount` off one fly, a whole fly, or (no seat) everything.
-  async function withdraw(seat, amount) {
-    if (!isOpen()) return;
-    try {
-      const r = await api('/rounds/' + state.round.id + '/withdraw', { method: 'POST', body: { seat, amount } });
-      state.balance = r.balance;
-      state.round = r.round;
-      await loadMyBets();
-      say(money(r.withdrawn) + (seat ? ' taken off ' + nameOf(seat) : ' back: all bets cleared') + '.', 'ok');
-    } catch (e) { say(e.message, 'err'); }
-  }
-
-  async function setBalance(amount) {
-    try {
-      const r = await api('/users/' + state.userId + '/set-balance', { method: 'POST', body: { amount } });
-      state.balance = r.balance;
-      say('Test bankroll: ' + money(r.balance) + '.', 'ok');
-      render();
-    } catch (e) { say(e.message, 'err'); }
-  }
-
-  async function rebuy() {
-    try {
-      const r = await api('/users/' + state.userId + '/rebuy', { method: 'POST' });
-      state.balance = r.balance;
-      say('Fresh bankroll: ' + money(r.balance) + '.', 'ok');
-    } catch (e) { say(e.message, 'err'); }
-  }
-
-  // ---------------------------------------------------------------- round lifecycle (driven by the poker table)
-  // The app opens a round between hands, locks it when the hand is dealt, and settles it with the winner(s).
-  const eng = (path, body) => api(path, { method: 'POST', body, headers: { 'X-API-Key': engineKey } });
-  const latest = () => api('/rounds/latest');
-
-  // Make sure betting is open. A leftover locked round (page reloaded mid-hand) is cancelled and refunded.
-  async function ensureOpen() {
-    try {
-      let r = await latest();
-      // A leftover round can't be reused if it is mid-hand, past its betting window, or for different players.
-      const stale = r && (
-        r.status === 'locked'
-        || (r.status === 'open' && r.closes_at && Date.now() / 1000 >= r.closes_at)
-        || (r.status === 'open' && r.players.map((pl) => pl.name).join('|') !== cfg.playerNames.join('|'))
-      );
-      if (stale) { await eng('/rounds/' + r.id + '/cancel'); r = null; }   // refunds any stakes
-      if (!r || r.status !== 'open') await eng('/rounds', { players: cfg.playerNames });
-      state.setupError = '';
-    } catch (e) {
-      state.setupError = e.message;
-    }
-    await poll();
-  }
-  async function lockRound() {
-    try {
-      const r = await latest();
-      if (r && r.status === 'open') await eng('/rounds/' + r.id + '/lock');
-    } catch { /* offline */ }
-    await poll();
-  }
-  async function settleRound(seats) {
-    try {
-      const r = await latest();
-      if (!r || r.status !== 'locked') return;
-      if (seats.length) await eng('/rounds/' + r.id + '/settle', { winner_seats: seats });
-      else await eng('/rounds/' + r.id + '/cancel');
-      ui.roundId = null;
-    } catch { /* offline */ }
-    await poll();
-  }
-  // Place the previous round's bets again (same flies, same amounts) on the round that is open now.
-  async function rebet() {
-    if (!isOpen() || !state.lastBets.length) return 0;
-    let placed = 0;
-    for (const b of state.lastBets) {
-      try {
-        const r = await api('/bets', { method: 'POST', body: { round_id: state.round.id, seat: b.seat, amount: b.amount } });
-        state.balance = r.balance;
-        state.round = r.round;
-        placed++;
-      } catch (e) { say(e.message, 'err'); break; }   // e.g. out of chips: keep what fit
-    }
-    await loadMyBets();
-    if (placed) say('Same bets again: ' + placed + (placed === 1 ? ' bet' : ' bets') + ' placed.', 'ok');
-    render();
-    return placed;
-  }
-
-  async function cancelRound() {
-    finishOffer(false);
-    abortWindow();
-    try {
-      const r = await latest();
-      if (r && (r.status === 'open' || r.status === 'locked')) await eng('/rounds/' + r.id + '/cancel');
-    } catch { /* offline */ }
-    await poll();
-  }
-
-  async function engine(path, body) {
-    try {
-      await api(path, { method: 'POST', body, headers: { 'X-API-Key': engineKey } });
-      await poll();
-    } catch (e) { say(e.message, 'err'); }
-  }
-
-  // ---------------------------------------------------------------- betting window + "!" prompt
-  // phase: 'hidden' (UI tucked away) | 'open' (countdown running, bets allowed) | 'prompt' (the "!" is up)
-  // CSS reads it from <html data-bet="...">, which is what drives the slide animations.
-  const ui = { phase: 'hidden', endsAt: 0, windowTimer: 0, clock: 0, promise: null, resolve: null,
-    offerTimer: 0, offerResolve: null, roundId: null };
-  document.documentElement.dataset.bet = 'hidden';
-
-  function setPhase(p) {
-    ui.phase = p;
-    document.documentElement.dataset.bet = p;
-    render();
-  }
-
-  // A fresh round for a new window. Anything still open or locked is cancelled (and refunded) first.
-  async function openRound(seconds = cfg.windowSeconds) {
-    try {
-      const r = await latest();
-      if (r && (r.status === 'open' || r.status === 'locked')) await eng('/rounds/' + r.id + '/cancel');
-      await eng('/rounds', { players: cfg.playerNames, window_seconds: seconds });   // NPCs spread their bets over this long
-      state.setupError = '';
-    } catch (e) {
-      state.setupError = e.message;
-      await poll();
-      return false;
-    }
-    await poll();
-    return true;
-  }
-
-  // Slide the betting UI up and count down. Resolves ('expired' | 'skipped' | 'locked' | 'aborted')
-  // once the window is over and the round is locked. stillWanted() lets the caller back out
-  // if the situation changed while the round was being created.
-  async function openWindow({ seconds = cfg.windowSeconds, stillWanted } = {}) {
-    if (stillWanted && !stillWanted()) return 'aborted';
-    finishOffer(false);
-    abortWindow();
-    if (!(await openRound(seconds))) return 'offline';
-    if (stillWanted && !stillWanted()) { await cancelRound(); return 'aborted'; }
-    ui.roundId = state.round && state.round.id;
-    ui.endsAt = Date.now() + seconds * 1000;
-    ui.promise = new Promise((resolve) => { ui.resolve = resolve; });
-    ui.windowTimer = setTimeout(() => endWindow('expired'), seconds * 1000);
-    ui.clock = setInterval(updateTimer, 200);
-    timerBox.style.setProperty('--ms', seconds * 1000 + 'ms');
-    timerBar.style.animation = 'none'; void timerBar.offsetWidth; timerBar.style.animation = '';   // restart the drain
-    updateTimer();
-    setPhase('open');
-    return ui.promise;
-  }
-
-  // Timer ran out, Skip was pressed, or the hand is being dealt: lock the round and slide the UI away.
-  async function endWindow(reason) {
-    if (ui.phase !== 'open') return;
-    clearTimeout(ui.windowTimer); clearInterval(ui.clock);
-    const done = ui.resolve; ui.resolve = null;
-    setPhase('hidden');
-    await lockRound();
-    if (done) done(reason);
-  }
-
-  // Drop a window without locking (a new round or a cancel is about to replace it).
-  function abortWindow() {
-    clearTimeout(ui.windowTimer); clearInterval(ui.clock);
-    const done = ui.resolve; ui.resolve = null;
-    if (ui.phase === 'open') setPhase('hidden');
-    if (done) done('aborted');
-  }
-
-  // Auto-play: pop up the "!" for `ms`. Resolves true if it was clicked in time.
-  function offer(ms = cfg.promptMs) {
-    finishOffer(false);
-    return new Promise((resolve) => {
-      ui.offerResolve = resolve;
-      alertBtn.style.setProperty('--ms', ms + 'ms');
-      setPhase('prompt');
-      ui.offerTimer = setTimeout(() => finishOffer(false), ms);
-    });
-  }
-  function finishOffer(clicked) {
-    clearTimeout(ui.offerTimer);
-    const done = ui.offerResolve; ui.offerResolve = null;
-    if (ui.phase === 'prompt') setPhase('hidden');
-    if (done) done(clicked);
-  }
-
-  const lockNow = () => (ui.phase === 'open' ? endWindow('locked') : lockRound());
-
-  function updateTimer() {
-    if (ui.phase !== 'open') return;
-    const secs = Math.max(0, Math.ceil((ui.endsAt - Date.now()) / 1000));
-    timerNum.textContent = secs + 's';
-    timerBox.dataset.low = String(secs <= 3);
-  }
-
-  // ---------------------------------------------------------------- DOM: dock bar (bankroll + chips)
+  // ------------------------------------------------------------ DOM
   const barHost = document.querySelector('[data-bet-bar]');
   const betline = document.querySelector('[data-betline]');
+  const roomEl = document.querySelector('[data-room]');
+  const dock = document.querySelector('.dock');
+  const hud = document.getElementById('hud') || document.body;
 
-  const bankAmt = el('strong', 'bet-bank-amt');
-  const bankMine = el('span', 'bet-bank-mine');
   const bank = el('div', 'bet-bank');
-  const walletBtn = el('button', 'bet-wallet-btn', '+');
-  walletBtn.type = 'button';
-  walletBtn.title = 'Test money';
-  walletBtn.setAttribute('aria-label', 'Test money');
-  walletBtn.setAttribute('aria-expanded', 'false');
-  bank.append(el('span', 'bet-bank-label', 'Bankroll'), bankAmt, walletBtn, bankMine);
+  const bankAmt = el('strong', 'bet-bank-amt');
+  bank.append(el('i', 'bet-bank-back'), el('span', 'bet-bank-label', 'Bank'), bankAmt);
+  bank.querySelector('.bet-bank-back').setAttribute('aria-hidden', 'true');
+  const rebuyLabel = 'Restart with ' + money(START);
+  const rebuyBtn = button('bet-rebuy', rebuyLabel, rebuy);
+  const reopenBtn = button('bet-reopen', 'Place bets', () => openWindow());
+  barHost?.append(bank, rebuyBtn, reopenBtn);
 
-  // test-money popover; lives on <body> because the dock clips overflow
-  const wallet = el('div', 'bet-wallet');
-  wallet.hidden = true;
-  wallet.append(el('p', 'bet-wallet-title', 'Test money'));
-  for (const [label, fn] of [
-    ['Reset to $1,000', () => setBalance(100000)],
-    ['+ $1,000', () => setBalance(state.balance + 100000)],
-    ['+ $10,000', () => setBalance(state.balance + 1000000)],
-    ['Set to $0', () => setBalance(0)],
-  ]) {
-    const b = el('button', 'bet-wallet-opt', label);
-    b.type = 'button';
-    b.addEventListener('click', () => { fn(); toggleWallet(false); });
-    wallet.append(b);
-  }
-  document.body.append(wallet);
-  function toggleWallet(show = wallet.hidden) {
-    wallet.hidden = !show;
-    walletBtn.setAttribute('aria-expanded', String(show));
-    if (!show) return;
-    const r = walletBtn.getBoundingClientRect();
-    wallet.style.left = Math.round(r.left) + 'px';
-    wallet.style.bottom = Math.round(innerHeight - r.top + 8) + 'px';
-  }
-  walletBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleWallet(); });
-  document.addEventListener('click', (e) => { if (!wallet.hidden && !wallet.contains(e.target)) toggleWallet(false); });
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') toggleWallet(false); });
+  // The strip above the seat cards: countdown, slip, chips, deal.
+  const strip = el('div', 'bet-lock');
+  strip.setAttribute('role', 'group');
+  strip.setAttribute('aria-label', 'Betting');
+  const timer = el('div', 'bet-timer');
+  timer.setAttribute('role', 'timer');
+  const timerNum = el('strong', 'bet-timer-num');
+  const timerLabel = el('span', 'bet-timer-label');
+  const timerBar = el('i', 'bet-timer-bar');
+  timer.append(timerBar, timerNum, timerLabel);
+
+  const slip = el('p', 'bet-slip');
+  slip.setAttribute('aria-live', 'polite');
+  const slipTop = el('span', 'bet-slip-top');
+  const slipMain = el('b', 'bet-slip-main');
+  slip.append(slipTop, slipMain);
 
   const chipRow = el('div', 'bet-chips');
   chipRow.setAttribute('role', 'radiogroup');
   chipRow.setAttribute('aria-label', 'Bet size');
-  const chipEls = CHIPS.map((c) => {
-    const b = el('button', 'bet-chip');
-    b.type = 'button';
-    b.dataset.tier = String(c / 100);
+  const chips = CHIPS.map((c) => {
+    const b = button('bet-chip', money(c), () => { ui.chip = c; ui.custom = false; render(); });
     b.setAttribute('role', 'radio');
-    b.setAttribute('aria-label', 'Chip ' + money(c));
-    b.append(el('span', 'bet-chip-face', money(c)));
-    b.addEventListener('click', () => { state.stake = c; render(); });
+    b.dataset.chip = String(c);
     chipRow.append(b);
     return { c, b };
   });
+  chipRow.addEventListener('keydown', (e) => {
+    const dir = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!dir) return;
+    e.preventDefault();
+    const usable = chips.filter((x) => !x.b.disabled);
+    const i = usable.findIndex((x) => x.c === ui.chip);
+    const next = usable[(i + dir + usable.length) % usable.length];
+    if (next) { ui.chip = next.c; render(); next.b.focus(); }
+  });
+  // Any other amount: type it, drag it, or scale it.
+  const amountRow = el('div', 'bet-amount');
+  amountRow.setAttribute('role', 'group');
+  amountRow.setAttribute('aria-label', 'Custom bet size');
+  const amountBox = el('label', 'bet-amount-box');
+  const amountIn = el('input', 'bet-amount-in');
+  amountIn.inputMode = 'numeric';
+  amountIn.autocomplete = 'off';
+  amountIn.maxLength = 7;
+  amountIn.setAttribute('aria-label', 'Dollars per bet');
+  amountBox.append(el('span', '', '$'), amountIn);
+  const amountRange = el('input', 'bet-amount-range');
+  amountRange.type = 'range';
+  amountRange.min = '1';
+  amountRange.step = '1';
+  amountRange.setAttribute('aria-label', 'Bet size slider');
+  const setStake = (cents) => { ui.chip = fitStake(cents, room()); ui.custom = true; render(); };
+  const scaleBtn = (label, aria, fn) => {
+    const b = button('bet-chip bet-scale', label, () => { amountIn.blur(); setStake(fn()); });
+    b.setAttribute('aria-label', aria);
+    return b;
+  };
+  const halfBtn = scaleBtn('½', 'Halve the bet size', () => ui.chip / 2);
+  const doubleBtn = scaleBtn('2×', 'Double the bet size', () => ui.chip * 2);
+  const maxBtn = scaleBtn('Max', 'Set the bet size to everything left', () => room());
+  amountRow.append(amountBox, amountRange, halfBtn, doubleBtn, maxBtn);
+  amountIn.addEventListener('focus', () => amountIn.select());
+  amountIn.addEventListener('blur', () => render());
+  amountIn.addEventListener('input', () => {
+    const digits = amountIn.value.replace(/\D/g, '');
+    const cents = Number(digits) * 100;
+    const shown = cents > room() ? String(Math.floor(room() / 100)) : digits;
+    if (amountIn.value !== shown) amountIn.value = shown;
+    if (Number(shown) > 0) setStake(Number(shown) * 100);
+  });
+  amountIn.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') amountIn.blur();
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    e.preventDefault();
+    setStake(ui.chip + (e.key === 'ArrowUp' ? 100 : -100));
+    amountIn.value = String(ui.chip / 100);
+  });
+  amountRange.addEventListener('input', () => setStake(Number(amountRange.value) * 100));
 
-  const rebuyBtn = el('button', 'bet-rebuy', 'Out of chips · rebuy');
-  rebuyBtn.type = 'button';
-  rebuyBtn.addEventListener('click', rebuy);
+  const clearBtn = button('bet-clear', 'Clear', () => withdraw());
+  clearBtn.setAttribute('aria-label', 'Clear all bets');
+  const dealBtn = button('bet-skip', 'Deal now', () => endWindow('skipped'));
+  dealBtn.dataset.betDeal = '';
+  strip.append(timer, slip, chipRow, amountRow, clearBtn, dealBtn);
+  const stats = dock?.querySelector('[data-stats], .stats');
+  if (stats) stats.before(strip);
+  else (dock || barHost || document.body).append(strip);
 
-  // countdown + Skip, shown while a window is open
-  const timerNum = el('strong', 'bet-timer-num', '10s');
-  const timerBar = el('div', 'bet-timer-bar');
-  timerBar.append(el('i'));
-  const skipBtn = el('button', 'bet-skip', 'Lock in bets');
-  skipBtn.type = 'button';
-  skipBtn.setAttribute('aria-label', 'Keep the current bets and close betting now');
-  skipBtn.addEventListener('click', () => endWindow('skipped'));
-  const timerBox = el('div', 'bet-timer');
-  timerBox.append(el('span', 'bet-timer-label', 'Bets close in'), timerNum, timerBar);
-
-  const clearBtn = el('button', 'bet-clear', 'Clear bets');
-  clearBtn.type = 'button';
-  clearBtn.addEventListener('click', () => withdraw());
-
-  // everything that slides away between windows
-  const panel = el('div', 'bet-panel');
-  panel.append(rebuyBtn, chipRow);
-
-  // countdown, "Clear bets" and "Lock in bets" sit in the header under the round status
-  const lockRow = el('div', 'bet-lock');
-  lockRow.append(clearBtn, timerBox, skipBtn);
-
-  // the "!" shown during auto-play when a new bet can be placed
-  const SVG = 'http://www.w3.org/2000/svg';
-  const ring = document.createElementNS(SVG, 'svg');
-  ring.setAttribute('viewBox', '0 0 56 56');
-  ring.setAttribute('aria-hidden', 'true');
-  const ringCircle = document.createElementNS(SVG, 'circle');
-  ringCircle.setAttribute('cx', '28'); ringCircle.setAttribute('cy', '28'); ringCircle.setAttribute('r', '25');
-  ring.append(ringCircle);
-  const alertBtn = el('button', 'bet-alert');
-  alertBtn.type = 'button';
-  alertBtn.hidden = true;
-  alertBtn.title = 'A new bet can be placed';
-  alertBtn.setAttribute('aria-label', 'A new bet can be placed. Click to bet.');
-  alertBtn.append(ring, el('span', 'bet-alert-mark', '!'));
-  alertBtn.addEventListener('click', () => finishOffer(true));
-
-  if (barHost) barHost.append(bank, panel, alertBtn);
-  if (betline) betline.after(lockRow);
-
-  // ---------------------------------------------------------------- DOM: overlay (toast, result, dev)
+  // Floating layer: result and the auto-play offer.
   const overlay = el('div', 'bet-overlay');
-  const toast = el('p', 'bet-toast');
-  toast.setAttribute('role', 'status');
+  const offerBtn = button('bet-alert', '', () => finishOffer(true));
+  const offerTitle = el('span', 'bet-alert-mark', 'Bet on next hand');
+  const offerSub = el('span', 'bet-alert-sub');
+  const offerNum = el('b', 'bet-alert-num');
+  const offerCopy = el('span', 'bet-alert-copy');
+  offerCopy.append(offerTitle, offerSub);
+  offerBtn.append(el('i', 'bet-alert-bar'), offerCopy, offerNum);
+
   const banner = el('div', 'bet-banner');
+  banner.setAttribute('role', 'status');
   const bTitle = el('h3', 'bet-banner-title');
   const bBig = el('p', 'bet-banner-big');
   const bSub = el('p', 'bet-banner-sub');
-  banner.append(bTitle, bBig, bSub);
-  banner.addEventListener('click', () => { clearResult(); render(); });
-  overlay.append(toast, banner);
+  const bRebuy = button('bet-rebuy', rebuyLabel, rebuy);
+  const bClose = button('bet-banner-close', '×', () => dismissResult());
+  bClose.setAttribute('aria-label', 'Dismiss result');
+  const bLayers = el('span', 'bet-banner-layers');
+  bLayers.setAttribute('aria-hidden', 'true');
+  bLayers.append(el('i'), el('i'), el('i'));
+  banner.append(bLayers, bTitle, bBig, bSub, bRebuy, bClose);
+  banner.addEventListener('click', (e) => { if (!e.target.closest('button')) dismissResult(); });
+  overlay.append(offerBtn, banner);
+  hud.append(overlay);
 
-  if (cfg.dev) {
-    const dev = el('details', 'bet-dev');
-    dev.append(el('summary', '', 'Test controls'));
-    const key = el('input', 'bet-dev-field');
-    key.placeholder = 'Engine API key'; key.value = engineKey;
-    key.addEventListener('input', () => { engineKey = key.value; });
-    const winner = el('select', 'bet-dev-field');
-    for (let s = 1; s <= seatCount; s++) winner.append(new Option('Winner: ' + cfg.playerNames[s - 1], s));
-    const mk = (label, fn) => {
-      const b = el('button', 'bet-dev-btn', label); b.type = 'button'; b.addEventListener('click', fn); return b;
-    };
-    dev.append(
-      key,
-      mk('New round', () => engine('/rounds', { players: cfg.playerNames })),
-      mk('Lock', () => engine('/rounds/' + state.round.id + '/lock')),
-      winner,
-      mk('Settle', () => engine('/rounds/' + state.round.id + '/settle', { winner_seats: [Number(winner.value)] })),
-      mk('Cancel', () => engine('/rounds/' + state.round.id + '/cancel')),
-      mk('Add $100', async () => {
-        try {
-          const r = await api('/users/' + state.userId + '/deposit', { method: 'POST', body: { amount: 10000 } });
-          state.balance = r.balance; render();
-        } catch (e) { say(e.message, 'err'); }
-      }),
-    );
-    overlay.append(dev);
+  // Keep floating pieces just above the dock, whatever its height.
+  if (dock && 'ResizeObserver' in window) {
+    new ResizeObserver(() => {
+      const top = dock.getBoundingClientRect().top;
+      if (top > 0) overlay.style.setProperty('--bet-floor', Math.round(innerHeight - top) + 'px');
+    }).observe(dock);
   }
-  document.body.append(overlay);
 
-  // ---------------------------------------------------------------- DOM: per-seat bet cards
-  // Cards live inside the poker dock, which panels.js owns. Build their contents on demand so they
-  // survive the dock being rebuilt (e.g. after Reset).
-  function ensureCard(seat) {
-    const slot = document.querySelector('[data-bet-seat="' + seat + '"]');
-    if (!slot) return null;
-    if (!slot._bet) {
-      const odds = el('span', 'bet-odds');
-      const pool = el('span', 'bet-pool');
-      const mineText = el('span');
-      const less = el('button', 'bet-less', '−');
-      less.type = 'button';
-      less.addEventListener('click', () => {
-        const staked = state.myBets.filter((b) => b.seat === seat).reduce((s, b) => s + b.amount, 0);
-        withdraw(seat, Math.min(state.stake, staked));
-      });
-      const mine = el('div', 'bet-mine');
-      mine.append(mineText, less);
-      const btn = el('button', 'bet-btn');
-      btn.type = 'button';
-      btn.addEventListener('click', () => placeBet(seat));
-      const head = el('div', 'bet-head');
-      head.append(odds, pool);
-      slot.append(head, btn, mine);
-      slot._bet = { odds, pool, mine, mineText, less, btn };
+  if (cfg.dev) mountDev();
+  function mountDev() {
+    const menu = el('div', 'bet-wallet');
+    menu.hidden = true;
+    const toggle = button('bet-wallet-btn', 'Dev', (e) => { e.stopPropagation(); show(menu.hidden); });
+    toggle.setAttribute('aria-expanded', 'false');
+    function show(on) {
+      menu.hidden = !on;
+      toggle.setAttribute('aria-expanded', String(on));
+      if (!on) return;
+      const r = toggle.getBoundingClientRect();
+      menu.style.right = Math.max(12, innerWidth - r.right) + 'px';
+      menu.style.bottom = innerHeight - r.top + 16 + 'px';
     }
-    return slot;
+    menu.append(el('p', 'bet-wallet-title', 'Test money'));
+    for (const [label, fn] of [
+      ['Reset to $1,000', () => session.resetBankroll(START)],
+      ['Add $1,000', () => session.deposit(100_000)],
+      ['Set to $1', () => session.resetBankroll(100)],
+      ['Set to $0', () => session.resetBankroll(0)],
+    ]) menu.append(button('bet-wallet-opt', label, () => { show(false); act(fn); }));
+    document.addEventListener('click', (e) => { if (!menu.hidden && !menu.contains(e.target)) show(false); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') show(false); });
+    document.body.append(menu);
+    barHost?.append(toggle);
   }
 
+  const cards = new Map();
+  function card(seat) {
+    let c = cards.get(seat);
+    if (c?.slot.isConnected) return c;
+    const slot = document.querySelector(`[data-bet-seat="${seat}"]`);
+    if (!slot) return null;
+    c = { slot };
+    const face = el('i', 'bet-plate-face');
+    face.setAttribute('aria-hidden', 'true');
+    c.odds = el('span', 'bet-odds');
+    c.pays = el('b', 'bet-preview-amt');
+    c.crowd = el('span', 'bet-crowd');
+    const head = el('div', 'bet-head');
+    head.append(c.odds, c.pays);
+    c.less = button('bet-less', '−', () => {
+      const mine = stakeOn(seat);
+      if (mine) withdraw(seat, Math.min(ui.chip, mine));
+    });
+    c.btn = button('bet-btn', '', () => placeBet(seat));
+    const actions = el('div', 'bet-actions');
+    actions.append(c.less, c.btn);
+    c.crowd.hidden = true;
+    slot.replaceChildren(face, head, c.crowd, actions);
+    slot.style.setProperty('--i', String(seat - 1));
+    cards.set(seat, c);
+    return c;
+  }
   document.addEventListener('seats-built', () => render());
 
-  // ---------------------------------------------------------------- render
-  function render() {
-    const r = state.round;
-    const open = isOpen();
-    const phase = !state.online ? 'offline' : r ? r.status : 'idle';
+  // ------------------------------------------------------------ derived state
+  const activeBets = () => S.bets.filter((b) => b.status === 'active');
+  const stakeOn = (seat) => activeBets().reduce((s, b) => s + (b.seat === seat ? b.amount : 0), 0);
+  const staked = () => activeBets().reduce((s, b) => s + b.amount, 0);
+  const nameOf = (seat) => S.round?.players?.[seat - 1]?.name || S.players[seat - 1] || '';
+  const isOpen = () => ui.enabled && S.online && S.round?.status === 'open';
+  const isBroke = () => S.online && S.balance < HOUSE.MIN_BET && !activeBets().length && (!remote || !!S.round || ui.synced);
+  const room = () => { const t = staked(); return Math.max(0, Math.min(S.balance, roundCap(S.balance, t) - t)); };
+  function plateOf(seat) {
+    return document.querySelector(`[data-bet-seat="${seat}"]`)?.closest('.seat')?.querySelector('.plate, [data-fly]');
+  }
+  function seatOut(seat) {
+    if (document.documentElement.classList.contains('house-on')) return false;
+    const plate = plateOf(seat);
+    if (!plate) return false;
+    const meta = (plate.querySelector('.meta')?.textContent || '').trim();
+    if (/^out$/i.test(meta)) return true;
+    const chipsEl = plate.querySelector('.chips');
+    if (!chipsEl) return false;
+    const raw = (chipsEl.dataset.odo || chipsEl.getAttribute('aria-label') || chipsEl.textContent || '').trim();
+    if (!raw) return false;
+    return Number(raw.replace(/[^\d]/g, '')) === 0;
+  }
+  function gameOver() {
+    const street = document.querySelector('[data-street]')?.textContent || '';
+    if (/game over/i.test(street)) return true;
+    const dealBtn = document.querySelector('[data-deal]');
+    return !!(dealBtn && !dealBtn.hidden && /game over/i.test(dealBtn.textContent || ''));
+  }
 
-    // header line
-    if (betline) {
-      const label = !state.online ? 'Betting offline: cannot reach ' + cfg.apiBase
-        : state.setupError ? 'Could not open a round: ' + state.setupError
-        : ui.phase === 'prompt' ? 'A new bet can be placed: click the !'
-        : !r ? 'Betting: waiting for the next round'
-        : r.status === 'open' && ui.phase !== 'open' ? 'Bets closed'
-        : r.status === 'open' ? 'Place your bets'
-        : r.status === 'locked' ? 'Bets locked'
-        : r.status === 'settled' ? 'Round settled'
-        : 'Round called off';
-      betline.textContent = label;
-      betline.dataset.phase = phase;
-    }
-
-    // bankroll + chips
-    const total = state.myBets.reduce((s, b) => s + b.amount, 0);
-    bankAmt.textContent = state.online ? money(state.balance) : '–';
-    bankMine.textContent = total ? money(total) + ' in play' : '';
-    chipEls.forEach(({ c, b }) => {
-      b.classList.toggle('is-on', state.stake === c);
-      b.setAttribute('aria-checked', String(state.stake === c));
+  // ------------------------------------------------------------ actions
+  function say(msg) {
+    ui.note = msg;
+    clearTimeout(ui.noteTimer);
+    ui.noteTimer = setTimeout(() => { ui.note = ''; render(); }, 3000);
+    render();
+  }
+  async function act(fn) {
+    if (remote) { if (ui.busy) return; ui.busy = true; render(); }
+    try { await fn(); } catch (err) { sfx('error'); say(err.message); } finally { ui.busy = false; render(); }
+  }
+  function placeBet(seat) {
+    if (ui.phase !== 'open' || !isOpen() || seatOut(seat) || gameOver()) return;
+    dismissResult();
+    act(async () => {
+      for (const part of splitStake(ui.chip)) await session.placeBet(seat, part);
+      sfx('stake');
+      const c = cards.get(seat);
+      if (c) {
+        restartAnim(c.slot, 'is-hit');
+        clearTimeout(c.hitTimer);
+        c.hitTimer = setTimeout(() => c.slot.classList.remove('is-hit'), 260);
+      }
     });
-    const broke = state.online && state.balance < MIN_BET && !hasActiveBets();
-    rebuyBtn.hidden = !broke;
-    clearBtn.hidden = !(open && total);
-    alertBtn.hidden = ui.phase !== 'prompt';
-    panel.toggleAttribute('inert', ui.phase !== 'open');
-    lockRow.hidden = ui.phase !== 'open';
+  }
+  function withdraw(seat, amount) {
+    if (ui.phase !== 'open' || !isOpen()) return;
+    act(async () => { await session.withdraw(seat, amount); sfx('unstake'); });
+  }
+  function rebuy() {
+    if (!ui.rebuy) return;
+    act(async () => {
+      await session.rebuy();
+      sfx('rebuy');
+      ui.chip = CHIPS[1];
+      ui.custom = false;
+      dismissResult();
+    });
+  }
 
-    // per-seat cards
-    const mineBySeat = {};
-    state.myBets.forEach((b) => { mineBySeat[b.seat] = (mineBySeat[b.seat] || 0) + b.amount; });
-    const canAfford = state.stake <= state.balance && state.stake >= MIN_BET && state.stake <= MAX_BET;
+  // ------------------------------------------------------------ result
+  session.onSettle((e) => {
+    ui.roundId = null;
+    if (!e.staked || !ui.enabled) return;
+    ui.result = { ...describeResult(e), at: Date.now() };
+    sfx(e.returned > e.staked ? 'won' : 'lost');
+    paintResult();
+    clearTimeout(ui.resultTimer);
+    ui.resultTimer = setTimeout(dismissResult, cfg.resultMs);
+  });
+  function paintResult() {
+    const r = ui.result;
+    banner.hidden = !r;
+    root.toggleAttribute('data-bet-result', !!r);
+    if (!r) return;
+    banner.dataset.kind = r.kind;
+    bTitle.textContent = r.title;
+    bBig.textContent = r.amount;
+    bSub.textContent = r.line;
+    restartAnim(banner, 'is-in');
+  }
+  function dismissResult() {
+    clearTimeout(ui.resultTimer);
+    if (ui.result) { ui.result = null; paintResult(); }
+    ui.holding?.();
+  }
 
-    for (let seat = 1; seat <= seatCount; seat++) {
-      const slot = ensureCard(seat);
-      if (!slot) continue;
-      const c = slot._bet;
-      const info = r && r.players && r.players[seat - 1];
-      const odds = info && info.odds;
-      const pays = (stake) => money(Math.floor(stake * Math.round(odds * 100) / 100));
-      c.odds.textContent = odds ? odds.toFixed(2) : '–';
-      const crowd = (info && info.npcs) || 0;   // NPC bettors backing this fly
-      c.pool.textContent = odds ? money(state.stake) + ' pays ' + pays(state.stake) + ' · ' + crowd + (crowd === 1 ? ' NPC' : ' NPCs') : '';
-      c.pool.title = crowd + (crowd === 1 ? ' NPC has' : ' NPCs have') + ' bet on ' + nameOf(seat);
-      c.mineText.textContent = mineBySeat[seat] ? 'Your bet ' + money(mineBySeat[seat]) + (odds ? ' · pays ' + pays(mineBySeat[seat]) : '') : '';
-      c.mine.hidden = !mineBySeat[seat];
-      c.less.disabled = !open;
-      c.less.setAttribute('aria-label', 'Take ' + money(Math.min(state.stake, mineBySeat[seat] || 0)) + ' off ' + nameOf(seat));
-      slot.classList.toggle('has-mine', !!mineBySeat[seat]);
-      slot.toggleAttribute('inert', ui.phase !== 'open');
+  // ------------------------------------------------------------ window lifecycle
+  function setPhase(p) {
+    ui.phase = p;
+    root.dataset.bet = p;
+    render();
+  }
 
-      c.btn.disabled = !(open && canAfford);
-      c.btn.textContent = !state.online ? 'Offline'
-        : !r ? 'No round'
-        : !open ? 'Closed'
-        : !canAfford ? 'Low chips'
-        : 'Bet ' + money(state.stake);
-      c.btn.setAttribute('aria-label', open ? 'Bet ' + money(state.stake) + ' on ' + nameOf(seat) : nameOf(seat) + ': bets closed');
+  async function openWindow({ seconds = cfg.windowSeconds, total = seconds, stillWanted, holdResult = false, skipHold = false } = {}) {
+    if (!ui.enabled || gameOver() || (stillWanted && !stillWanted())) return 'aborted';
+    const gen = ++ui.gen;
+    const blocking = ui.offered;   // auto-play is waiting on this call
+    ui.offered = false;
+    finishOffer(false);
+    abortWindow();
+    ui.holding?.();
+
+    const hold = Math.max(
+      ui.result ? ui.result.at + cfg.resultHoldMs - Date.now() : 0,
+      holdResult ? cfg.resultHoldMs : 0,
+    );
+    if (hold > 0 && !blocking && !skipHold) {
+      await new Promise((resolve) => {
+        const t = setTimeout(resolve, hold);
+        ui.holding = () => { clearTimeout(t); resolve(); };
+      });
+      ui.holding = null;
+      if (gen !== ui.gen) return 'aborted';
+      if (!ui.enabled || gameOver() || (stillWanted && !stillWanted())) return 'aborted';
     }
 
-    toast.textContent = state.toast;
-    toast.dataset.kind = state.toastKind;
-    toast.hidden = !state.toast;
+    ui.opening = true;
+    render();
+    const ok = await session.open(seconds, blocking ? session.budgetMs : 8000);
+    if (gen === ui.gen) ui.opening = false;
+    if (gen !== ui.gen) return 'aborted';
+    if (!ok) { render(); return 'offline'; }
+    if (!ui.enabled || gameOver() || (stillWanted && !stillWanted())) { await session.cancel(); return 'aborted'; }
 
-    banner.hidden = !state.result;
-    if (state.result) {
-      banner.dataset.kind = state.result.kind;
-      bTitle.textContent = state.result.title;
-      bBig.textContent = state.result.big;
-      bSub.textContent = state.result.sub;
+    ui.roundId = S.round.id;
+    ui.total = total * 1000;
+    ui.left = seconds * 1000;
+    ui.lastTick = performance.now();
+    ui.promise = new Promise((resolve) => { ui.resolve = resolve; });
+    ui.tick = setInterval(tickWindow, 100);
+    refit();
+    paintTimer();
+    setPhase('open');
+    cfg.onWindowOpen?.();
+    if (!remote) poller.start();
+    return ui.promise;
+  }
+
+  // The countdown waits while the player reads help or a fly's brain, or is in another tab.
+  const shared = () => root.classList.contains('house-on');
+  const reading = () => !shared() && (document.hidden
+    || !!document.querySelector('#brain .is-open, #brain.is-open, .fg.is-open, [data-howto]:not([hidden]), [data-help]:not([hidden]), [data-reset-confirm]:not([hidden])'));
+
+  function tickWindow() {
+    const now = performance.now();
+    const dt = shared() ? now - ui.lastTick : Math.min(now - ui.lastTick, 1000);
+    ui.lastTick = now;
+    const paused = reading();
+    if (paused !== ui.paused) { ui.paused = paused; paintTimer(); }
+    if (paused) return;
+    ui.left = Math.max(0, ui.left - dt);
+    paintTimer();
+    if (ui.left <= 0) endWindow('expired');
+  }
+  function paintTimer() {
+    const secs = Math.ceil(ui.left / 1000);
+    const low = secs <= 3;
+    text(timerNum, String(secs));
+    text(timerLabel, ui.paused ? 'Timer paused' : low ? 'Last call!' : 'Dealing in');
+    timer.dataset.low = String(low);
+    timer.setAttribute('aria-label', `Dealing in ${secs} seconds`);
+    timerBar.style.transform = `scaleX(${ui.total ? ui.left / ui.total : 0})`;
+  }
+  function stopWindow() {
+    clearInterval(ui.tick);
+    if (!remote) poller.stop();
+    const done = ui.resolve;
+    ui.resolve = null;
+    if (ui.phase === 'open') setPhase('hidden');
+    return done;
+  }
+  async function endWindow(reason) {
+    if (ui.phase !== 'open') return;
+    const done = stopWindow();
+    await session.lock();
+    done?.(reason);
+    if (reason === 'skipped' || reason === 'expired') deal();
+  }
+  function deal() {
+    if (!ui.enabled) return;
+    if (cfg.onDeal) cfg.onDeal();
+    else document.querySelector('[data-deal]')?.click();
+  }
+  function abortWindow() { stopWindow()?.('aborted'); }
+
+  function offer(ms = cfg.promptMs) {
+    finishOffer(false);
+    ui.offered = false;
+    if (!ui.enabled || gameOver() || (isBroke() && !ui.rebuy)) return Promise.resolve(false);
+    const again = S.lastBets.reduce((s, b) => s + b.amount, 0);
+    offerTitle.textContent = isBroke() ? 'Out of chips? Restart' : again ? 'Change your bet' : 'Bet on next hand';
+    offerSub.textContent = again && !isBroke()
+      ? `Or wait to repeat ${money(again)}${S.lastBets.length === 1 ? ' on ' + nameOf(S.lastBets[0].seat) : ''}`
+      : 'Or wait to watch this hand';
+    const end = Date.now() + ms;
+    const paint = () => text(offerNum, String(Math.max(1, Math.ceil((end - Date.now()) / 1000))));
+    paint();
+    offerBtn.style.setProperty('--ms', ms + 'ms');
+    return new Promise((resolve) => {
+      ui.offerResolve = resolve;
+      setPhase('prompt');
+      sfx('offer');
+      ui.offerClock = setInterval(paint, 200);
+      ui.offerTimer = setTimeout(() => finishOffer(false), ms);
+    });
+  }
+  function finishOffer(yes) {
+    clearTimeout(ui.offerTimer);
+    clearInterval(ui.offerClock);
+    const done = ui.offerResolve;
+    ui.offerResolve = null;
+    if (ui.phase === 'prompt') setPhase('hidden');
+    if (done) { ui.offered = yes; done(yes); }
+  }
+
+  async function lock() {
+    ui.gen++;
+    ui.opening = false;
+    ui.holding?.();
+    finishOffer(false);
+    dismissResult();
+    if (!ui.enabled) return;
+    if (ui.phase === 'open') return endWindow('locked');
+    // A hand dealt with no round still feeds the odds history.
+    if (!remote && !isOpen() && S.round?.status !== 'locked') await session.ensureOpen();
+    await session.lock();
+  }
+  async function settle(seats) {
+    if (!ui.enabled) return;
+    ui.roundId = null;
+    await session.settle(seats);
+  }
+  async function cancel() {
+    ui.gen++;
+    ui.opening = false;
+    finishOffer(false);
+    abortWindow();
+    dismissResult();
+    ui.roundId = null;
+    await session.cancel();
+  }
+
+  // ------------------------------------------------------------ render
+  function refit() {
+    const left = room();
+    if (!ui.custom) ui.chip = fitChip(CHIPS, ui.chip, left);
+    else if (ui.chip > left && left >= HOUSE.MIN_BET) ui.chip = fitStake(left, left);
+  }
+
+  function changed() {
+    ui.synced = true;
+    if (ui.phase === 'open') refit();
+    for (const fn of listeners) fn(S.round);
+    render();
+  }
+
+  function render() {
+    const r = S.round;
+    const open = ui.phase === 'open';
+    const bets = activeBets();
+    const sum = slipSummary(bets, r);
+    const broke = ui.enabled && isBroke();
+    const canRebuy = broke && ui.rebuy;
+    const left = room();
+    const fits = ui.chip <= left;
+
+    root.dataset.betOn = ui.enabled ? '1' : '0';
+    root.toggleAttribute('data-bet-live', ui.enabled && !open && bets.length > 0);
+    if (barHost) barHost.hidden = !ui.enabled;
+    text(bankAmt, remote && !S.online ? '–' : money(S.balance));
+    rebuyBtn.hidden = !canRebuy;
+    bRebuy.hidden = !canRebuy;
+    const hudDeal = document.querySelector('[data-deal]');
+    const between = !hudDeal || (!hudDeal.hidden && !hudDeal.disabled);
+    reopenBtn.hidden = !(ui.enabled && ui.phase === 'hidden' && !ui.opening && !ui.holding && !bets.length
+      && !broke && between && r?.status !== 'locked' && S.online && !gameOver());
+
+    if (betline) {
+      const line = !ui.enabled ? ''
+        : !S.online ? 'Betting server unreachable. You can keep watching.'
+        : '';
+      text(betline, line);
+      betline.dataset.phase = !S.online ? 'offline' : r?.status || 'idle';
+    }
+    if (roomEl) text(roomEl, '');
+
+    if (gameOver() && (ui.phase === 'open' || ui.phase === 'prompt' || ui.opening)) {
+      cancel();
+      return;
+    }
+    strip.hidden = !open;
+    offerBtn.hidden = ui.phase !== 'prompt';
+    if (open) {
+      strip.classList.toggle('is-busy', ui.busy);
+      slip.dataset.kind = ui.note ? 'err' : sum.count ? 'on' : '';
+      if (ui.note) { text(slipTop, 'Bet not placed'); text(slipMain, ui.note); }
+      else if (broke) { text(slipTop, 'Out of chips'); text(slipMain, ui.rebuy ? 'Restart to keep betting' : 'You are out'); }
+      else if (!sum.count) { text(slipTop, 'Stake'); text(slipMain, 'Pick a fly'); }
+      else { text(slipTop, 'On the table'); text(slipMain, money(sum.staked)); }
+      for (const { c, b } of chips) {
+        const on = c === ui.chip && fits;
+        b.classList.toggle('is-on', on);
+        b.setAttribute('aria-checked', String(on));
+        b.disabled = c > left;
+        b.tabIndex = on || (!fits && c === CHIPS[0]) ? 0 : -1;
+      }
+      clearBtn.disabled = !sum.count;
+      const top = Math.floor(left / 100);
+      const none = top < 1;
+      const dollars = String(Math.floor(ui.chip / 100));
+      if (document.activeElement !== amountIn && amountIn.value !== dollars) amountIn.value = dollars;
+      amountRange.max = String(Math.max(1, top));
+      if (amountRange.value !== dollars) amountRange.value = dollars;
+      amountRange.style.setProperty('--k', `${top > 1 ? Math.min(100, ((ui.chip / 100 - 1) / (top - 1)) * 100) : 0}%`);
+      amountIn.disabled = amountRange.disabled = maxBtn.disabled = none;
+      halfBtn.disabled = none || ui.chip <= HOUSE.MIN_BET;
+      doubleBtn.disabled = none || ui.chip >= top * 100;
+    }
+
+    for (let seat = 1; seat <= S.players.length; seat++) {
+      const c = card(seat);
+      if (!c) continue;
+      const odds = r?.players?.[seat - 1]?.odds;
+      const mine = stakeOn(seat);
+      const out = seatOut(seat);
+      c.slot.classList.toggle('has-mine', mine > 0);
+      c.slot.classList.toggle('is-out', out);
+      c.slot.toggleAttribute('inert', !open);
+      if (!open && !mine) continue;
+      const name = nameOf(seat);
+      text(c.odds, oddsText(odds));
+      const row = r?.players?.[seat - 1];
+      c.crowd.hidden = !row?.shared;
+      if (row?.shared) text(c.crowd, row.humans ? `${row.humans} backing` : 'No backers');
+      text(c.pays, out && !mine ? 'Out' : !open && mine ? money(mine) + ' · ' + paysText(payoutOf(mine, odds)) : paysText(payoutOf(mine || ui.chip, odds)));
+      c.less.hidden = !mine || !open;
+      if (!open) continue;
+      c.less.setAttribute('aria-label', `Take ${money(Math.min(ui.chip, mine))} off ${name}`);
+      c.btn.disabled = out || !fits || !isOpen();
+      text(c.btn, out ? 'Out' : broke ? 'No chips' : !fits ? 'Limit hit' : (mine ? '+' : '') + money(ui.chip));
+      c.btn.setAttribute('aria-label', out
+        ? `${name} is out and cannot be backed`
+        : fits
+          ? `Bet ${money(ui.chip)} on ${name}. Pays ${money(payoutOf(mine + ui.chip, odds))} if ${name} wins.`
+          : `${name}: no more room to bet this hand`);
     }
   }
 
-  // ---------------------------------------------------------------- start
-  render();
-  poll();
-  setInterval(poll, cfg.pollMs);
-  setInterval(render, 1000);
+  // The reopen button depends on the HUD's deal button.
+  const hudDealBtn = document.querySelector('[data-deal]');
+  if (hudDealBtn) new MutationObserver(() => render()).observe(hudDealBtn, { attributes: true, attributeFilter: ['hidden', 'disabled'], childList: true, characterData: true, subtree: true });
+  const streetEl = document.querySelector('[data-street]');
+  if (streetEl) new MutationObserver(() => render()).observe(streetEl, { childList: true, characterData: true, subtree: true });
+  const statsEl = document.querySelector('[data-stats], .stats');
+  if (statsEl) new MutationObserver(() => render()).observe(statsEl, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['class'] });
+
+  const poller = createPoller(() => session.refresh(), remote ? 1500 : 700, {
+    paused: () => document.hidden || !ui.enabled,
+  });
+
+  function setEnabled(on) {
+    on = !!on;
+    if (on === ui.enabled) return;
+    ui.enabled = on;
+    if (!on) { cancel(); poller.stop(); }
+    else if (remote) poller.start();
+    setPhase('hidden');
+  }
+
+  paintResult();
+  setPhase('hidden');
+  session.refresh();
+  if (remote) poller.start();
 
   return {
-    refresh: poll,
+    refresh: () => session.refresh(),
     render,
-    ensureOpen,
+    ensureOpen: () => (ui.enabled ? session.ensureOpen() : Promise.resolve()),
     openWindow,
     offer,
     cancelOffer: () => finishOffer(false),
-    waitWindow: () => ui.promise || Promise.resolve('closed'),
+    waitWindow: () => (ui.phase === 'open' && ui.promise) || Promise.resolve('closed'),
     get windowOpen() { return ui.phase === 'open'; },
-    get readyToDeal() { return !!state.round && state.round.status === 'locked' && state.round.id === ui.roundId; },
-    lock: lockNow,
-    settle: settleRound,
-    cancel: cancelRound,
-    rebet,
-    forget: () => { state.lastBets = []; },
+    get readyToDeal() { return !!ui.roundId && (remote || (S.round?.status === 'locked' && S.round.id === ui.roundId)); },
+    lock,
+    settle,
+    cancel,
+    rebet: () => (ui.enabled ? session.rebet() : Promise.resolve(0)),
+    forget: () => session.forget(),
+    setPlayers(names) { session.setPlayers(names); render(); },
     isOpen,
-    get online() { return state.online; },
-    onRoundUpdate: (fn) => listeners.push(fn),
-    get round() { return state.round; },
+    get online() { return ui.enabled && S.online; },
+    onRoundUpdate(fn) { listeners.add(fn); return () => listeners.delete(fn); },
+    get round() { return S.round; },
+
+    get balance() { return S.balance; },
+    onSettle: (fn) => session.onSettle(({ staked, returned, balance }) => fn({ staked, returned, balance })),
+    resetBankroll(cents = START) {
+      dismissResult();
+      ui.chip = CHIPS[1];
+      ui.custom = false;
+      return session.resetBankroll(cents);
+    },
+    setEnabled,
+    get enabled() { return ui.enabled; },
+    setRebuyEnabled(on) { ui.rebuy = !!on; render(); },
   };
 }

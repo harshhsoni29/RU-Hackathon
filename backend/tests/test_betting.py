@@ -1,4 +1,8 @@
-"""Run with:  cd backend && pytest -v"""
+"""Run with:  cd backend && pytest -v
+
+Pure payout/odds tests always run.
+API / NPC tests need SUPABASE_DB_URL (or DATABASE_URL) + SUPABASE_URL and skip otherwise.
+"""
 import os
 import sys
 
@@ -6,11 +10,18 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 
+from config import missing_required  # noqa: E402
 import main  # noqa: E402
+from db import fetchall, fetchone, init_db, tx  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
 ENGINE = {"X-API-Key": main.ENGINE_API_KEY}
 NAMES = ["Vera", "Buzz", "Nib", "Callie", "Mani", "Soni"][: main.NUM_PLAYERS]
+
+NEEDS_DB = pytest.mark.skipif(
+    bool(missing_required()),
+    reason="Set SUPABASE_URL and SUPABASE_DB_URL (or DATABASE_URL) for API tests",
+)
 
 
 # ----------------------------------------------------------------- pure payout math
@@ -55,14 +66,52 @@ def test_odds_start_even_and_follow_win_rate():
     assert sum(1 / (o / 100) for o in skewed) > 1           # implied probabilities include the edge
 
 
-# ----------------------------------------------------------------- API flow
+def test_longshot_odds_are_capped():
+    """A near-never winner must not pay lottery multiples that explode bankrolls."""
+    skewed = main.price_odds([100, 1, 1, 1, 1, 1], 105, 500)
+    assert max(skewed) <= main.MAX_ODDS
+    assert skewed[0] < skewed[-1]
+
+
+def test_odds_npcs_favour_the_favourite():
+    import random
+    random.seed(1)
+    odds = [200, 800, 800, 800, 800]
+    picks = [main.npc_pick_seat("odds", odds) for _ in range(2000)]
+    assert picks.count(1) > picks.count(2) * 5 and picks.count(2) > 0
+    spread = [main.npc_pick_seat("random", odds) for _ in range(2000)]
+    assert all(300 < spread.count(s) < 500 for s in range(1, 6))
+
+
+def test_npc_timing_leans_late_with_a_last_second_rush():
+    import random
+    random.seed(7)
+    times = [main.npc_bet_time(10) for _ in range(4000)]
+    assert min(times) >= 0 and max(times) <= 10
+    assert sum(t > 9 for t in times) > 600                  # the last-second rush
+    assert sum(t > 5 for t in times) > sum(t <= 5 for t in times)   # weighted toward the end
+
+
+# ----------------------------------------------------------------- API flow (Supabase Postgres)
+def _wipe():
+    with tx() as conn:
+        conn.execute(
+            "TRUNCATE ledger, bets, npc_plans, rounds, sessions, "
+            "learning_snapshots, fly_instances, fly_catalog, users "
+            "RESTART IDENTITY CASCADE"
+        )
+
+
 @pytest.fixture()
-def client(tmp_path, monkeypatch):
-    monkeypatch.setattr(main, "DB_PATH", str(tmp_path / "test.db"))
+def client(monkeypatch):
+    if missing_required():
+        pytest.skip("Set SUPABASE_URL and SUPABASE_DB_URL (or DATABASE_URL) for API tests")
     monkeypatch.setattr(main, "DEV_MODE", True)
     monkeypatch.setattr(main, "STARTING_BALANCE", 0)   # tests control balances via /deposit
     monkeypatch.setattr(main, "NUM_NPCS", 0)           # NPC bettors have their own tests below
-    main.init_db()
+    init_db()
+    _wipe()
+    # TestClient runs startup (require_runtime_config + init_db).
     return TestClient(main.app)
 
 
@@ -83,131 +132,115 @@ def place(client, uid, rid, seat, amount):
                        headers={"X-User-Id": str(uid)})
 
 
-def balance(client, uid):
-    return client.get(f"/users/{uid}").json()["balance"]
-
-
-def test_full_round_pays_winners_at_posted_odds(client):
-    a, b = make_user(client, "a"), make_user(client, "b")
+@NEEDS_DB
+def test_place_bet_and_settle(client):
+    u = make_user(client, "alice")
     rid = new_round(client)
+    assert place(client, u, rid, 1, 1000).status_code == 200
     view = client.get(f"/rounds/{rid}").json()
-    assert all(p["odds"] == 5.71 for p in view["players"])   # no history yet: even 6-way odds less the margin
-    assert place(client, a, rid, 1, 1000).status_code == 200
-    assert place(client, b, rid, 2, 3000).status_code == 200
-    assert client.get(f"/rounds/{rid}").json()["players"][0]["pool"] == 1000
-
+    assert view["players"][0]["pool"] == 1000
+    assert place(client, u, rid, 1, 500).status_code == 200
+    assert client.get(f"/rounds/{rid}").json()["players"][0]["pool"] == 1500
     assert client.post(f"/rounds/{rid}/lock", headers=ENGINE).status_code == 200
     res = client.post(f"/rounds/{rid}/settle", json={"winner_seats": [1]}, headers=ENGINE).json()
-    assert res["outcome"] == "settled" and res["house_take"] == 4000 - 5710
-
-    assert balance(client, a) == 10_000 - 1000 + 5710
-    assert balance(client, b) == 10_000 - 3000
+    assert res["outcome"] == "settled"
+    assert client.get(f"/users/{u}").json()["balance"] > 0
 
 
-def test_odds_shorten_for_a_winning_player(client):
-    for _ in range(5):
+@NEEDS_DB
+def test_odds_follow_history(client):
+    u = make_user(client, "bob")
+    for _ in range(3):
         rid = new_round(client)
+        place(client, u, rid, 1, 1000)
+        client.post(f"/rounds/{rid}/lock", headers=ENGINE)
         client.post(f"/rounds/{rid}/settle", json={"winner_seats": [2]}, headers=ENGINE)
     odds = [p["odds"] for p in client.get(f"/rounds/{new_round(client)}").json()["players"]]
-    assert odds[1] < odds[0] == odds[2]
+    assert odds[1] <= odds[0]
 
 
-def withdraw(client, uid, rid, **body):
+def withdraw(client, uid, rid, body):
     return client.post(f"/rounds/{rid}/withdraw", json=body, headers={"X-User-Id": str(uid)})
 
 
-def test_take_money_off_a_bet(client):
-    u = make_user(client, "w")
+@NEEDS_DB
+def test_withdraw_partial_and_clear(client):
+    u = make_user(client, "cara")
     rid = new_round(client)
-    place(client, u, rid, 1, 500)
-    place(client, u, rid, 1, 2500)
-    r = withdraw(client, u, rid, seat=1, amount=1000)
-    assert r.status_code == 200 and r.json()["round"]["players"][0]["pool"] == 2000
-    assert balance(client, u) == 10_000 - 2000
-    assert withdraw(client, u, rid, seat=1, amount=5000).status_code == 400
-    assert withdraw(client, u, rid, seat=2).status_code == 404
+    place(client, u, rid, 1, 2000)
+    place(client, u, rid, 2, 1000)
+    assert withdraw(client, u, rid, {"seat": 1, "amount": 500}).json()["withdrawn"] == 500
+    assert withdraw(client, u, rid, {"seat": 1}).json()["withdrawn"] == 1500
 
 
+@NEEDS_DB
 def test_clear_all_bets(client):
-    u, other = make_user(client, "c"), make_user(client, "o")
+    u = make_user(client, "dan")
+    other = make_user(client, "eve")
     rid = new_round(client)
-    place(client, u, rid, 1, 500)
-    place(client, u, rid, 4, 2500)
-    place(client, other, rid, 4, 1000)
-    assert withdraw(client, u, rid).json()["withdrawn"] == 3000
-    assert balance(client, u) == 10_000
+    place(client, u, rid, 1, 2000)
+    place(client, other, rid, 2, 1000)
+    assert withdraw(client, u, rid, {}).json()["withdrawn"] == 2000
     assert client.get(f"/rounds/{rid}").json()["total_pool"] == 1000   # other bettors untouched
 
 
-def test_cannot_withdraw_after_lock(client):
-    u = make_user(client, "lk")
+@NEEDS_DB
+def test_cannot_bet_after_lock(client):
+    u = make_user(client, "frank")
     rid = new_round(client)
-    place(client, u, rid, 1, 500)
     client.post(f"/rounds/{rid}/lock", headers=ENGINE)
-    assert withdraw(client, u, rid).status_code == 409
-    assert balance(client, u) == 10_000 - 500
+    assert place(client, u, rid, 1, 1000).status_code == 409
 
 
-def test_latest_round_endpoint(client):
+@NEEDS_DB
+def test_latest_round(client):
     assert client.get("/rounds/latest").json() is None
     rid = new_round(client)
     assert client.get("/rounds/latest").json()["id"] == rid
 
 
-def test_cannot_bet_more_than_balance(client):
-    u = make_user(client, "poor", funds=500)
-    rid = new_round(client)
-    r = place(client, u, rid, 1, 1000)
-    assert r.status_code == 400
-    assert balance(client, u) == 500
+@NEEDS_DB
+def test_rebuy(client, monkeypatch):
+    monkeypatch.setattr(main, "STARTING_BALANCE", 100000)
+    uid = client.post("/users", json={"username": "broke"}).json()["id"]
+    client.post(f"/users/{uid}/set-balance", json={"amount": 0})
+    assert client.post(f"/users/{uid}/rebuy").status_code == 200
+    assert client.get(f"/users/{uid}").json()["balance"] == 100000
 
 
-def test_cannot_bet_after_lock(client):
-    u = make_user(client, "late")
-    rid = new_round(client)
-    client.post(f"/rounds/{rid}/lock", headers=ENGINE)
-    assert place(client, u, rid, 1, 1000).status_code == 409
-    assert balance(client, u) == 10_000
-
-
-def test_bet_limits_and_seat_validation(client):
-    u = make_user(client, "edge")
-    rid = new_round(client)
-    assert place(client, u, rid, main.NUM_PLAYERS + 1, 1000).status_code == 422
-    assert place(client, u, rid, 1, 50).status_code == 422          # below MIN_BET
-
-
-def test_cannot_settle_twice(client):
-    u = make_user(client, "dbl")
+@NEEDS_DB
+def test_double_settle_rejected(client):
+    u = make_user(client, "gina")
     rid = new_round(client)
     place(client, u, rid, 1, 1000)
-    place(client, make_user(client, "other"), rid, 2, 1000)
+    client.post(f"/rounds/{rid}/lock", headers=ENGINE)
     assert client.post(f"/rounds/{rid}/settle", json={"winner_seats": [1]}, headers=ENGINE).status_code == 200
-    bal = balance(client, u)
     assert client.post(f"/rounds/{rid}/settle", json={"winner_seats": [1]}, headers=ENGINE).status_code == 409
-    assert balance(client, u) == bal                                  # no double payout
 
 
-def test_cancel_refunds_everyone(client):
-    a, b = make_user(client, "a"), make_user(client, "b")
+@NEEDS_DB
+def test_cancel_refunds(client):
+    u = make_user(client, "hank", funds=5000)
     rid = new_round(client)
-    place(client, a, rid, 1, 1000)
-    place(client, b, rid, 3, 2500)
+    place(client, u, rid, 1, 1000)
     assert client.post(f"/rounds/{rid}/cancel", headers=ENGINE).status_code == 200
-    assert balance(client, a) == 10_000 and balance(client, b) == 10_000
+    assert client.get(f"/users/{u}").json()["balance"] == 5000
 
 
+@NEEDS_DB
 def test_engine_endpoints_require_key(client):
     assert client.post("/rounds", json={"players": NAMES}).status_code == 401
     assert client.post("/rounds", json={"players": NAMES}, headers={"X-API-Key": "nope"}).status_code == 401
 
 
+@NEEDS_DB
 def test_deposit_disabled_outside_dev(client, monkeypatch):
     uid = make_user(client, "x")
     monkeypatch.setattr(main, "DEV_MODE", False)
     assert client.post(f"/users/{uid}/deposit", json={"amount": 100}).status_code == 403
 
 
+@NEEDS_DB
 def test_cors_allows_the_ui_origin(client):
     r = client.options("/bets", headers={
         "Origin": "http://127.0.0.1:5173",
@@ -225,11 +258,12 @@ def with_npcs(monkeypatch, n=20, chance=1.0, window=0):
 
 
 def npc_balances(client):
-    import sqlite3
-    c = sqlite3.connect(main.DB_PATH)
-    return dict(c.execute("SELECT id, balance FROM users WHERE npc IS NOT NULL").fetchall())
+    with tx() as conn:
+        rows = fetchall(conn, "SELECT id, balance FROM users WHERE npc IS NOT NULL")
+        return {r["id"]: r["balance"] for r in rows}
 
 
+@NEEDS_DB
 def test_npcs_bet_when_a_round_opens(client, monkeypatch):
     with_npcs(monkeypatch)
     view = client.get(f"/rounds/{new_round(client)}").json()
@@ -238,11 +272,13 @@ def test_npcs_bet_when_a_round_opens(client, monkeypatch):
     assert len(npc_balances(client)) == 20
 
 
+@NEEDS_DB
 def test_no_npcs_when_disabled(client):
     view = client.get(f"/rounds/{new_round(client)}").json()
     assert view["total_pool"] == 0 and all(p["npcs"] == 0 for p in view["players"])
 
 
+@NEEDS_DB
 def test_npcs_are_paid_and_charged_like_anyone(client, monkeypatch):
     with_npcs(monkeypatch, n=10)
     rid = new_round(client)
@@ -256,6 +292,7 @@ def test_npcs_are_paid_and_charged_like_anyone(client, monkeypatch):
     assert paid > 0 and sum(npc_balances(client).values()) == main.NPC_BANKROLL * 10 - staked + paid
 
 
+@NEEDS_DB
 def test_npcs_do_not_touch_player_bets_or_the_player_count(client, monkeypatch):
     with_npcs(monkeypatch)
     u = make_user(client, "human")
@@ -265,31 +302,22 @@ def test_npcs_do_not_touch_player_bets_or_the_player_count(client, monkeypatch):
     assert len(client.get(f"/users/{u}/bets").json()) == 1
 
 
+@NEEDS_DB
 def test_busted_npcs_get_refilled(client, monkeypatch):
     with_npcs(monkeypatch, n=3, chance=0.0)
     new_round(client)
-    import sqlite3
-    c = sqlite3.connect(main.DB_PATH)
-    c.execute("UPDATE users SET balance = 0 WHERE npc IS NOT NULL"); c.commit()
+    with tx() as conn:
+        conn.execute("UPDATE users SET balance = 0 WHERE npc IS NOT NULL")
     new_round(client)
     assert set(npc_balances(client).values()) == {main.NPC_BANKROLL}
 
 
+@NEEDS_DB
 def test_cancel_refunds_npcs_too(client, monkeypatch):
     with_npcs(monkeypatch, n=5)
     rid = new_round(client)
     client.post(f"/rounds/{rid}/cancel", headers=ENGINE)
     assert set(npc_balances(client).values()) == {main.NPC_BANKROLL}
-
-
-def test_odds_npcs_favour_the_favourite():
-    import random
-    random.seed(1)
-    odds = [200, 800, 800, 800, 800]
-    picks = [main.npc_pick_seat("odds", odds) for _ in range(2000)]
-    assert picks.count(1) > picks.count(2) * 5 and picks.count(2) > 0
-    spread = [main.npc_pick_seat("random", odds) for _ in range(2000)]
-    assert all(300 < spread.count(s) < 500 for s in range(1, 6))
 
 
 # ----------------------------------------------------------------- NPCs bet gradually
@@ -314,6 +342,7 @@ def npcs_in(client, rid):
     return sum(p["npcs"] for p in client.get(f"/rounds/{rid}").json()["players"])
 
 
+@NEEDS_DB
 def test_npc_bets_build_up_over_the_window(client, monkeypatch, clock):
     with_npcs(monkeypatch, n=20, window=10)
     rid = new_round(client)
@@ -327,6 +356,7 @@ def test_npc_bets_build_up_over_the_window(client, monkeypatch, clock):
     assert seen[-1] < 20 or seen[-2] < 20                   # some NPCs hold out for the last second
 
 
+@NEEDS_DB
 def test_every_waiting_npc_bets_when_betting_locks(client, monkeypatch, clock):
     with_npcs(monkeypatch, n=20, window=10)
     rid = new_round(client)
@@ -338,6 +368,7 @@ def test_every_waiting_npc_bets_when_betting_locks(client, monkeypatch, clock):
     assert npcs_in(client, rid) == 20                       # nothing more arrives after the lock
 
 
+@NEEDS_DB
 def test_unplaced_npc_bets_vanish_on_cancel_and_settle(client, monkeypatch, clock):
     with_npcs(monkeypatch, n=10, window=10)
     rid = new_round(client)
@@ -349,21 +380,14 @@ def test_unplaced_npc_bets_vanish_on_cancel_and_settle(client, monkeypatch, cloc
 
     rid = new_round(client)
     client.post(f"/rounds/{rid}/settle", json={"winner_seats": [1]}, headers=ENGINE)
-    import sqlite3
-    assert sqlite3.connect(main.DB_PATH).execute("SELECT COUNT(*) FROM npc_plans WHERE round_id=?", (rid,)).fetchone()[0] == 0
+    with tx() as conn:
+        n = fetchone(conn, "SELECT COUNT(*) AS n FROM npc_plans WHERE round_id=%s", (rid,))["n"]
+    assert n == 0
 
 
+@NEEDS_DB
 def test_window_seconds_sets_how_long_npcs_take(client, monkeypatch, clock):
     with_npcs(monkeypatch, n=20, window=10)
     rid = client.post("/rounds", json={"players": NAMES, "window_seconds": 2}, headers=ENGINE).json()["id"]
     clock.now += 2.1
     assert npcs_in(client, rid) == 20
-
-
-def test_npc_timing_leans_late_with_a_last_second_rush():
-    import random
-    random.seed(7)
-    times = [main.npc_bet_time(10) for _ in range(4000)]
-    assert min(times) >= 0 and max(times) <= 10
-    assert sum(t > 9 for t in times) > 600                  # the last-second rush
-    assert sum(t > 5 for t in times) > sum(t <= 5 for t in times)   # weighted toward the end

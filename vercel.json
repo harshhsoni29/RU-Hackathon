@@ -1,0 +1,21 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "npm install --prefix fly-poker",
+  "buildCommand": "node fly-poker/scripts/build.mjs",
+  "outputDirectory": "fly-poker/dist",
+  "rewrites": [
+    { "source": "/party-api/:path*", "destination": "/api/party?path=:path*" },
+    { "source": "/table-api/:path*", "destination": "/api/table?path=:path*" }
+  ],
+  "functions": {
+    "api/party.js": {
+      "maxDuration": 300,
+      "includeFiles": "fly-poker/{src/**,party-server.mjs,config/**,api/**}"
+    },
+    "api/table.js": {
+      "maxDuration": 15,
+      "includeFiles": "fly-poker/{src/**,table-server.mjs,config/**,api/**}"
+    }
+  }
+}

@@ -2,7 +2,7 @@
 
 A 3D poker room where five AI flies play Texas Hold'em against each other, and you bet play money on which fly wins each hand.
 
-Each fly is driven by a small connectome-inspired neural circuit with its own playstyle, and it learns from every hand it plays. The betting side is a pari-mutuel pool: everyone's bets on a hand go into one pot, and the people who backed the winner split it.
+Each fly is driven by a small connectome-inspired neural circuit with its own playstyle, and it learns from every hand it plays. The betting side is fixed-odds play money: the house posts prices when a round opens, and a winning bet pays stake × odds — with caps so one long shot cannot explode a bankroll.
 
 Built for the RU Hackathon.
 
@@ -20,6 +20,7 @@ Open two terminals in the repo folder.
 
 ```bash
 cd backend
+cp .env.example .env   # then fill SUPABASE_URL + SUPABASE_DB_URL (and ideally SUPABASE_SECRET_KEY)
 pip install -r requirements.txt
 uvicorn main:app --port 8000
 ```
@@ -28,7 +29,7 @@ uvicorn main:app --port 8000
 
 ```bash
 cd fly-poker
-python -m http.server 5173      # use python3 on macOS/Linux
+node server.mjs                 # or: python3 -m http.server 5173 (no AI explanations, no online party)
 ```
 
 Then open **http://127.0.0.1:5173/**.
@@ -36,6 +37,8 @@ Then open **http://127.0.0.1:5173/**.
 Use `127.0.0.1` or `localhost` on port **5173**: the API only accepts requests from those addresses. Opening `index.html` by double-clicking it won't work; it has to be served.
 
 The game still runs without the API. The bet buttons just read "Offline".
+
+Party mode plays online when `node server.mjs` is running: Join, Host room, and Join by code work across devices. If that server is down, the lobby falls back to bots or same-device tabs. Deploy notes are in `fly-poker/docs/DEPLOY.md`.
 
 ---
 
@@ -49,8 +52,8 @@ The game still runs without the API. The bet buttons just read "Offline".
 
 **Betting**
 
-1. **A betting window opens.** The bet cards slide up above each fly's name plate, with a 10-second countdown. Press **Skip** to close it early.
-2. **Pick a chip** ($1, $5, $25 or $100), then press **Bet** above the fly you want to back. You can bet on several flies and bet more than once. Each card shows that fly's live odds and how much has been backed on it.
+1. **A betting window opens.** The bet cards slide up above each fly's name plate, with a 10-second countdown. Press **Lock in bets** to close it early.
+2. **Pick a chip** ($1, $5, $25 or $100), then press **Bet** above the fly you want to back. You can spread across flies until you hit the **25% bankroll** round cap. Each card shows fixed odds and the crowd on that fly.
 3. **The window closes** when the timer runs out, you press Skip, or the hand is dealt. Bets lock and the betting UI slides away while the hand plays.
 4. **The hand ends.** A banner shows whether you won, lost or were refunded, and your bankroll updates.
 5. **The next window.**
@@ -63,11 +66,10 @@ Everyone starts with **$1,000** of play money. If you run out, the dock offers a
 
 ## How the betting works
 
-- **Pari-mutuel pool.** All bets on a hand go into one pool. The house takes a 5% rake, and the rest is split between everyone who backed the winner, in proportion to their stake.
-- **Odds move.** The odds on each card are what that fly would pay if betting closed now, so they shift as bets come in.
-- **Split pots.** If two flies tie, the pool is shared equally between the two winning sides.
-- **Refunds.** If nobody backed the winner, or everybody did, all stakes are returned with no rake.
-- **Exact money.** All amounts are stored as whole cents, and every balance change is recorded in an audit ledger.
+- **Fixed odds.** When a round opens, the house posts decimal odds from recent win rates (with a ~5% margin). Your payout is stake × odds (split pots divide by the number of winners).
+- **Balance guards.** Odds top out at **8.00**, chips max out at **$100**, and you can put at most **25% of your bankroll** into one round — so one long shot cannot print free millions.
+- **Crowd.** NPC bettors fill the room for atmosphere; real players show up as "N players" on each fly. NPCs never move your odds.
+- **Split pots / refunds.** Dead-heat splits; cancelled rounds refund stakes. All money is whole cents with a ledger.
 
 ---
 
@@ -79,6 +81,8 @@ NPCs never affect your bet: odds are fixed when the round opens and every winnin
 
 ## The flies
 
+The table always seats **six**. A larger catalog rotates who sits each session (and on Reset / Shuffle), with Soni usually in the mix so the copycat stays part of the show.
+
 | Fly | Style | In short |
 | --- | --- | --- |
 | Vera | Tight-aggressive | Plays few hands, raises the ones she plays |
@@ -86,21 +90,34 @@ NPCs never affect your bet: odds are fixed when the round opens and every winnin
 | Nib | Tight-passive | Very few hands, calls rather than raises |
 | Callie | Loose-passive | Calling station, sticks around once invested |
 | Mani | Maniac | Very wide range, big bets, lots of bluffs |
+| Soni | Copycat | Shadows another fly each hand |
+| Clock | Tight-aggressive | Metronome TAG — timed, disciplined pressure |
+| Hex | Trap | Looks sleepy, then check-raises |
+| Pip | Glass cannon | Selective entries, oversized bluffs |
+| Rook | Tight-passive | A rock; barely opens |
+| Zig | Loose-aggressive | Tilts into aggression |
+| Moss | Loose-passive | Soft calls, sticky once invested |
 
 Each fly runs the same 45-unit, connectome-inspired circuit with sensory-feature, Kenyon-inspired, recurrent, descending-readout, and action-score layers. Its playstyle sets thresholds on top of the circuit. After every hand it updates bounded connection gains, small neuromodulator-inspired model variables, and an opponent model. These are computational abstractions, not a literal fly brain or a structural rewiring simulation.
 
-The full write-up is in [`fly-poker/src/brains/README.md`](fly-poker/src/brains/README.md), including what the circuit is (and isn't) based on and the exact learning rule. Playstyle numbers live in [`fly-poker/config/styles.json`](fly-poker/config/styles.json).
+The full write-up is in [`fly-poker/src/brains/README.md`](fly-poker/src/brains/README.md), including what the circuit is (and isn't) based on and the exact learning rule. Playstyle numbers live in [`fly-poker/config/styles.json`](fly-poker/config/styles.json) and defaults in [`fly-poker/src/brains/styles.js`](fly-poker/src/brains/styles.js).
 
 ---
 
 ## Project layout
 
 ```
-backend/                 Betting API (FastAPI + SQLite)
+backend/                 Betting API (FastAPI + Supabase Postgres)
   main.py                Rounds, bets, payouts, bankrolls
+  config.py              Env loading (SUPABASE_* / NEXT_PUBLIC_* / VITE_*)
+  db.py                  psycopg transactions against SUPABASE_DB_URL
+  supabase_client.py     Thin REST client + API smoke helper
+  migrations/            Postgres schema (users, rounds, bets, ledger, flies…)
+  scripts/smoke_supabase.py
   simulate_engine.py     Fake engine for testing the API without the game
-  tests/test_betting.py  pytest suite
+  tests/                 pytest suite (API tests need a live DB URL)
   requirements.txt
+  .env.example           Required env var names (no secrets)
 
 fly-poker/               The game (plain JavaScript + three.js, no build step)
   index.html
@@ -113,32 +130,37 @@ fly-poker/               The game (plain JavaScript + three.js, no build step)
   config/styles.json     Playstyle numbers for each fly
   scripts/simulate.mjs   Headless simulation of thousands of hands
   test/eval.test.mjs     Hand-ranking tests
-
-GAMBA.py                 The first standalone draft of the betting API (6 seats).
-                         Superseded by backend/main.py.
 ```
 
 ---
 
 ## Configuration
 
-The API reads these environment variables. The defaults are set up for local play.
+Copy `backend/.env.example` → `backend/.env` (gitignored). The API **requires Supabase Postgres** — there is no SQLite fallback.
 
-| Variable | Default | What it does |
+| Variable | Required | What it does |
 | --- | --- | --- |
-| `NUM_PLAYERS` | `5` | Seats at the table. Must match the number of flies. |
-| `STARTING_BALANCE` | `100000` | New players' bankroll in cents ($1,000). `0` turns off free bankrolls and rebuys. |
-| `NUM_NPCS` | `100` | Computer bettors at the table. `0` turns them off. |
-| `NPC_WINDOW` | `10` | Seconds NPCs spread their bets over when the game doesn't say (the game sends its own window length). |
-| `NPC_BANKROLL` | `100000` | An NPC's starting and refill bankroll in cents ($1,000). |
-| `RAKE_BPS` | `500` | House rake in basis points (500 = 5%). |
-| `ENGINE_API_KEY` | `dev-engine-key` | Key required to open, lock, settle or cancel rounds. |
-| `DEV_MODE` | `1` | `1` enables the test deposit endpoint. |
-| `CORS_ORIGINS` | `http://127.0.0.1:5173,http://localhost:5173` | Pages allowed to call the API. |
-| `DB_PATH` | `betting.db` | SQLite database file. Delete it to reset all accounts and rounds. |
+| `SUPABASE_URL` | yes | Project URL. Also accepted: `NEXT_PUBLIC_SUPABASE_URL`, `VITE_SUPABASE_URL`. |
+| `SUPABASE_DB_URL` or `DATABASE_URL` | yes | Postgres connection URI (Dashboard → Settings → Database). Needed for transactional bets/ledger. |
+| `SUPABASE_PUBLISHABLE_KEY` | recommended | Publishable key (`sb_publishable_…`). Also accepted: `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `VITE_SUPABASE_PUBLISHABLE_KEY`. |
+| `SUPABASE_SECRET_KEY` | for RLS bypass / admin REST | Dashboard → Settings → API Keys (`sb_secret_…`). **Secret** — backend only, never the browser. Legacy `anon` / `service_role` keys are not read. |
+| `SUPABASE_JWKS_URL` | optional | Auth JWKS URL (defaults from `SUPABASE_URL`). |
+| `NUM_PLAYERS` | no (`6`) | Seats at the table. Must match the number of flies. |
+| `STARTING_BALANCE` | no (`100000`) | New players' bankroll in cents ($1,000). `0` turns off free bankrolls and rebuys. |
+| `NUM_NPCS` | no (`100`) | Computer bettors at the table. `0` turns them off. |
+| `NPC_WINDOW` | no (`10`) | Seconds NPCs spread their bets over when the game doesn't say. |
+| `NPC_BANKROLL` | no (`100000`) | An NPC's starting and refill bankroll in cents. |
+| `MARGIN_BPS` / `RAKE_BPS` | no (`500`) | House margin in basis points (500 = 5%). |
+| `ENGINE_API_KEY` | no (`dev-engine-key`) | Key required to open, lock, settle or cancel rounds. |
+| `DEV_MODE` | no (`1`) | `1` enables the test deposit endpoint. |
+| `CORS_ORIGINS` | no | Pages allowed to call the API. |
 
-On macOS/Linux, set a variable inline: `RAKE_BPS=300 uvicorn main:app --port 8000`.
-On Windows PowerShell: `$env:RAKE_BPS=300; uvicorn main:app --port 8000`.
+API keys talk to PostgREST only; they cannot open a Postgres session. Set `SUPABASE_DB_URL` (database password URI) for the FastAPI store, and `SUPABASE_SECRET_KEY` for admin REST. Apply `backend/migrations/001_initial.sql` in the SQL editor if you prefer not to let the API create tables on startup.
+
+Smoke check: `cd backend && python scripts/smoke_supabase.py`
+
+On macOS/Linux, set a variable inline: `MARGIN_BPS=300 uvicorn main:app --port 8000`.
+On Windows PowerShell: `$env:MARGIN_BPS=300; uvicorn main:app --port 8000`.
 
 ---
 
@@ -161,7 +183,7 @@ Interactive docs are at **http://127.0.0.1:8000/docs** while the API is running.
 | `POST` | `/rounds/{id}/settle` | Engine | Pay out, given `winner_seats` |
 | `POST` | `/rounds/{id}/cancel` | Engine | Refund everyone |
 
-"Engine" endpoints need the `X-API-Key` header. Player endpoints identify the player with an `X-User-Id` header. Seat numbers are 1 to 5, in the same order as the flies: Vera, Buzz, Nib, Callie, Mani.
+"Engine" endpoints need the `X-API-Key` header. Player endpoints identify the player with an `X-User-Id` header. Seat numbers are 1 to 6, in tonight's lineup order (shown on the title card).
 
 ---
 
@@ -201,7 +223,7 @@ The API isn't reachable. Check that `uvicorn` is running on port 8000 and that y
 Hard-refresh with Ctrl+Shift+R (Cmd+Shift+R on a Mac). Browsers cache JavaScript modules aggressively.
 
 **Start over with fresh accounts**
-Stop the API, delete `backend/betting.db`, and start it again. To get a brand-new player in the browser, clear the site's local storage as well.
+Truncate the betting tables in Supabase (or drop/re-run `migrations/001_initial.sql`), restart the API, and clear the site's local storage in the browser.
 
 ---
 
@@ -210,3 +232,5 @@ Stop the API, delete `backend/betting.db`, and start it again. To get a brand-ne
 This is a hackathon project that uses **play money only**. It isn't built for real-money gambling, which is regulated in most places and would need licensing, age checks and responsible-gambling limits.
 
 The API trusts an `X-User-Id` header instead of a real login. The browser also holds the engine key so it can open and settle rounds itself. Both are fine on your own machine, but they let anyone with access to the page change balances and results, so the API shouldn't be exposed publicly as it is.
+
+Party matches can already be shared across devices through `/party-api`. Solo Main Room hands are still dealt in each browser; bankrolls and bet pools can live on the shared API when `?api=` is set.

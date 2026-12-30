@@ -32,12 +32,18 @@ cleanup() {
 trap cleanup INT TERM EXIT
 
 (cd "$ROOT/backend" && exec "$PY" -m uvicorn main:app --port 8000) & PIDS+=($!)
-(cd "$ROOT/fly-poker" && exec "$PY" -m http.server 5173 --bind 127.0.0.1) & PIDS+=($!)
+# server.mjs also serves the AI explanations in the brain panel. Without Node, the game uses its own wording.
+if command -v node >/dev/null 2>&1; then
+  (cd "$ROOT/fly-poker" && PORT=5173 exec node server.mjs) & PIDS+=($!)
+else
+  (cd "$ROOT/fly-poker" && exec "$PY" -m http.server 5173 --bind 127.0.0.1) & PIDS+=($!)
+fi
 
 URL="http://127.0.0.1:5173/"
 sleep 2
 echo
 echo "Fly Poker is running at $URL   (API docs: http://127.0.0.1:8000/docs)"
+echo "Party rooms are online at $URL  (needs the Node server, not python -m http.server)"
 echo "Press Ctrl+C to stop."
 
 # Open the browser if we can.

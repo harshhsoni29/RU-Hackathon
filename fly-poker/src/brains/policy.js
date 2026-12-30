@@ -18,7 +18,13 @@ const PREF = {
   'loose-passive': ['call', 'check', 'fold', 'bet', 'raise'],
   maniac: ['raise', 'bet', 'call', 'check', 'fold'],
   copycat: ['call', 'check', 'fold', 'bet', 'raise'],
+  // Hex: nitty entry, then prefers check/call traps over thin bluffs.
+  trap: ['check', 'call', 'raise', 'bet', 'fold'],
+  // Pip: glass cannon — oversized aggression when it acts.
+  glass: ['raise', 'bet', 'fold', 'call', 'check'],
 };
+
+const PREF_FALLBACK = ['raise', 'bet', 'call', 'check', 'fold'];
 
 function clamp(x, lo, hi) {
   return Math.max(lo, Math.min(hi, x));
@@ -39,7 +45,7 @@ function softmax(logits) {
 function pickAction(logits, legal, style) {
   let best = null;
   let bestV = -Infinity;
-  for (const action of PREF[style]) {
+  for (const action of PREF[style] || PREF_FALLBACK) {
     if (!legal.includes(action)) continue;
     if (logits[action] > bestV) {
       bestV = logits[action];

@@ -1,0 +1,622 @@
+/* Betting UI. Loads last. Persona 5 cut-paper silhouettes.
+   Shapes are clipped pseudo-elements and aria-hidden layers so text and focus rings stay whole.
+   <html data-bet="hidden|open|prompt">, [data-bet-on], [data-bet-live], [data-bet-result] come from betting.js. */
+
+html[data-bet] :is(.bet-bar, .bet-lock, .bet-slot, .bet-overlay, .bet-wallet) {
+  font-family: var(--font-text);
+  font-weight: 600;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums lining-nums;
+  color: var(--cream);
+  letter-spacing: 0;
+}
+html[data-bet] :is(.bet-bar, .bet-lock, .bet-slot, .bet-overlay, .bet-wallet)[hidden],
+html[data-bet] :is(.bet-bar, .bet-lock, .bet-slot, .bet-overlay, .bet-wallet) [hidden] { display: none !important; }
+html[data-bet-on="0"] :is(.bet-bar, .bet-lock, .bet-slot, .bet-overlay) { display: none !important; }
+
+/* ---------- shared button: wedge face, offset backing, unclipped host ---------- */
+html[data-bet] :is(.bet-bar, .bet-lock, .bet-slot, .bet-overlay, .bet-wallet) button {
+  --fill: var(--tint);
+  --under: var(--header);
+  --shape: polygon(0 18%, 100% 0, calc(100% - 12px) 100%, 8px 82%);
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  margin: 0;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  filter: none;
+  clip-path: none;
+  color: var(--cream);
+  font: 800 14px/1 var(--font-text);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform var(--quick) var(--ease-out), color var(--quick);
+}
+html[data-bet] :is(.bet-bar, .bet-lock, .bet-slot, .bet-overlay, .bet-wallet) button::before,
+html[data-bet] :is(.bet-bar, .bet-lock, .bet-slot, .bet-overlay, .bet-wallet) button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  clip-path: var(--shape);
+  pointer-events: none;
+  transition: background var(--quick), transform var(--quick) var(--ease-out);
+}
+html[data-bet] :is(.bet-bar, .bet-lock, .bet-slot, .bet-overlay, .bet-wallet) button::before { background: var(--fill); }
+html[data-bet] :is(.bet-bar, .bet-lock, .bet-slot, .bet-overlay, .bet-wallet) button::after {
+  z-index: -2;
+  background: var(--under);
+  transform: translate(4px, 4px);
+}
+html[data-bet] :is(.bet-bar, .bet-lock, .bet-slot, .bet-overlay, .bet-wallet) button:hover:not(:disabled) { transform: translate(-1px, -1px); }
+html[data-bet] :is(.bet-bar, .bet-lock, .bet-slot, .bet-overlay, .bet-wallet) button:active:not(:disabled) { transform: translate(3px, 3px); }
+html[data-bet] :is(.bet-bar, .bet-lock, .bet-slot, .bet-overlay, .bet-wallet) button:active:not(:disabled)::after { transform: translate(1px, 1px); }
+html[data-bet] :is(.bet-bar, .bet-lock, .bet-slot, .bet-overlay, .bet-wallet) button:disabled {
+  --fill: var(--panel);
+  --under: transparent;
+  color: var(--no-data);
+  opacity: 1;
+  cursor: default;
+}
+html[data-bet] :is(.bet-bar, .bet-lock, .bet-slot, .bet-overlay, .bet-wallet) button:focus-visible {
+  outline: 3px solid var(--focus) !important;
+  outline-offset: 3px;
+  box-shadow: 0 0 0 6px var(--red);
+  z-index: 3;
+}
+
+/* ---------- bankroll: compact cut plate ---------- */
+html[data-bet] .bet-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+  min-width: 0;
+}
+html[data-bet] .bet-bank {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 16px 0 14px;
+  background: none;
+  border: 0;
+  transform: rotate(-2deg);
+}
+html[data-bet] .bet-bank-back { display: none; }
+html[data-bet] .bet-bank::before,
+html[data-bet] .bet-bank::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  clip-path: polygon(10px 0, 100% 8%, calc(100% - 12px) 100%, 0 90%);
+  pointer-events: none;
+}
+html[data-bet] .bet-bank::before { background: var(--header); }
+html[data-bet] .bet-bank::after { z-index: -2; background: var(--red); transform: translate(5px, 4px); }
+html[data-bet] .bet-bank-label {
+  font: italic 800 14px/1 var(--font-accent);
+  color: var(--ink-2);
+}
+html[data-bet] .bet-bank-amt {
+  font: 400 24px/1 var(--font-display);
+  letter-spacing: 0.02em;
+  color: var(--cream);
+  white-space: nowrap;
+}
+html[data-bet] .bet-bar .bet-rebuy,
+html[data-bet] .bet-banner .bet-rebuy {
+  --fill: var(--red);
+  --under: var(--cream);
+  min-height: 38px;
+  color: var(--on-brand);
+  font: 400 16px/1 var(--font-display);
+  letter-spacing: 0.05em;
+  padding: 0 16px;
+}
+html[data-bet] .bet-bar .bet-rebuy:hover:not(:disabled),
+html[data-bet] .bet-banner .bet-rebuy:hover:not(:disabled) { --fill: var(--cream); --under: var(--red); color: var(--header); }
+html[data-bet] .bet-bar .bet-reopen { --fill: var(--cream); --under: var(--red); color: var(--header); min-height: 38px; }
+html[data-bet] .bet-bar .bet-reopen:hover:not(:disabled) { --fill: var(--red); --under: var(--cream); color: var(--on-brand); }
+
+/* ---------- compact lock strip: timer, stake, chips, deal ---------- */
+html[data-bet] .bet-lock {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin: 0;
+  padding: 0 2px 2px 0;
+  pointer-events: auto;
+}
+html[data-bet] .bet-lock.is-busy .bet-chips { opacity: 0.6; }
+html[data-bet="open"] #hud .controls [data-deal] { display: none !important; }
+
+html[data-bet] .bet-timer {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  width: 156px;
+  height: 36px;
+  padding: 0 12px 0 10px;
+  background: none;
+  border: 0;
+  transform: rotate(-2deg);
+}
+html[data-bet] .bet-timer::before,
+html[data-bet] .bet-timer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  clip-path: polygon(0 0, 100% 14%, 94% 100%, 4% 88%);
+  pointer-events: none;
+}
+html[data-bet] .bet-timer::before { background: var(--header); }
+html[data-bet] .bet-timer::after { z-index: -3; background: var(--cream); transform: translate(-4px, 4px); }
+html[data-bet] .bet-timer-bar {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--red);
+  clip-path: polygon(0 0, 100% 14%, 94% 100%, 4% 88%);
+  transform-origin: left center;
+  transition: transform 100ms linear;
+  pointer-events: none;
+}
+html[data-bet] .bet-timer-num {
+  min-width: 1.1em;
+  font: 800 22px/1 var(--font-text);
+  font-variant-numeric: tabular-nums lining-nums;
+  color: var(--cream);
+  text-align: center;
+}
+html[data-bet] .bet-timer-label {
+  font: 800 12px/1 var(--font-text);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--cream);
+}
+html[data-bet] .bet-timer[data-low="true"]::before { background: var(--cream); }
+html[data-bet] .bet-timer[data-low="true"]::after { background: var(--red); }
+html[data-bet] .bet-timer[data-low="true"] :is(.bet-timer-num, .bet-timer-label) { color: var(--red); }
+html[data-bet] .bet-timer[data-low="true"] .bet-timer-bar { background: var(--scale-7); }
+
+html[data-bet] .bet-slip {
+  flex: 0 1 132px;
+  min-width: 88px;
+  margin: 0;
+  display: grid;
+  gap: 1px;
+  padding-left: 2px;
+}
+html[data-bet] .bet-slip > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html[data-bet] .bet-slip-top { font-size: 12px; color: var(--ink-2); letter-spacing: 0.08em; text-transform: uppercase; }
+html[data-bet] .bet-slip-main { font: 800 16px/1.1 var(--font-text); letter-spacing: 0.02em; text-transform: uppercase; }
+html[data-bet] .bet-slip[data-kind="on"] .bet-slip-main { color: var(--accent); }
+html[data-bet] .bet-slip[data-kind="err"] .bet-slip-main { font: 700 13px/1.2 var(--font-text); text-transform: none; color: var(--bad); }
+
+/* Stake chips sit in one row. The chosen chip is filled, with no burst. */
+html[data-bet] .bet-chips {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  margin-left: auto;
+  padding: 2px 0;
+  min-height: 36px;
+}
+html[data-bet] .bet-amount { display: flex; align-items: center; gap: 8px; flex: 1 1 300px; min-width: 0; max-width: 460px; }
+html[data-bet] .bet-amount-box { display: flex; align-items: center; flex: none; gap: 2px; width: 84px; height: 34px; padding: 0 8px; background: var(--header); box-shadow: inset 0 0 0 1px var(--hairline), inset 0 -3px 0 var(--red); font: 800 15px/1 var(--font-text); cursor: text; }
+html[data-bet] .bet-amount-box:focus-within { outline: 2px solid var(--focus); outline-offset: 1px; }
+html[data-bet] .bet-lock input.bet-amount-in { flex: 1; width: 100%; min-width: 0; height: 100%; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; outline: none !important; color: var(--cream); font: 800 16px/1 var(--font-text); font-variant-numeric: tabular-nums lining-nums; }
+html[data-bet] .bet-lock input.bet-amount-range { flex: 1 1 60px; min-width: 50px; height: 34px; margin: 0 4px; padding: 0; background: none; border: 0; box-shadow: none; appearance: none; -webkit-appearance: none; cursor: pointer; }
+html[data-bet] .bet-amount-range::-webkit-slider-runnable-track { height: 8px; background: linear-gradient(90deg, var(--red-hot) var(--k), var(--hairline) var(--k)); }
+html[data-bet] .bet-amount-range::-moz-range-track { height: 8px; background: linear-gradient(90deg, var(--red-hot) var(--k), var(--hairline) var(--k)); }
+html[data-bet] .bet-amount-range::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 24px; margin-top: -8px; border: 0; background: var(--cream); box-shadow: 3px 3px 0 var(--red); transform: skewX(-10deg); }
+html[data-bet] .bet-amount-range::-moz-range-thumb { width: 16px; height: 24px; border: 0; border-radius: 0; background: var(--cream); box-shadow: 3px 3px 0 var(--red); }
+html[data-bet] .bet-amount-range:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+html[data-bet] .bet-amount-range:disabled { opacity: 0.45; cursor: default; }
+html[data-bet] .bet-crowd { font: 700 13px/1.1 var(--font-text); color: var(--ink-2); white-space: nowrap; }
+html[data-bet] .bet-slot.has-mine .bet-crowd { color: var(--header); }
+html[data-bet-live] .bet-crowd { display: none; }
+html[data-bet] :is(.bet-chips, .bet-amount) .bet-chip {
+  --fill: var(--panel);
+  --under: var(--header);
+  --shape: polygon(8% 0, 100% 10%, 92% 100%, 0 88%);
+  position: relative;
+  z-index: 1;
+  min-width: 52px;
+  min-height: 34px;
+  padding: 0 10px;
+  color: var(--cream);
+  font: 800 14px/1 var(--font-text);
+  letter-spacing: 0;
+}
+html[data-bet] .bet-amount .bet-chip { flex: none; min-width: 42px; padding: 0 10px; }
+html[data-bet] :is(.bet-chips, .bet-amount) .bet-chip:hover:not(:disabled) { --fill: var(--tint); color: var(--cream); }
+html[data-bet] .bet-chips .bet-chip.is-on,
+html[data-bet] .bet-chips .bet-chip.is-on:hover:not(:disabled) {
+  --fill: var(--cream);
+  --under: var(--red);
+  color: var(--header);
+}
+html[data-bet] :is(.bet-chips, .bet-amount) .bet-chip:disabled { --fill: var(--paper); color: var(--no-data); }
+
+html[data-bet] .bet-lock .bet-clear { --fill: var(--header); --under: var(--hairline); min-height: 34px; }
+html[data-bet] .bet-lock .bet-clear:hover:not(:disabled) { --fill: var(--cream); color: var(--header); }
+html[data-bet] .bet-lock .bet-clear:disabled { --fill: transparent; visibility: hidden; }
+
+html[data-bet] .bet-lock .bet-skip {
+  --fill: var(--cream);
+  --under: var(--red);
+  --shape: polygon(0 16%, 100% 0, calc(100% - 12px) 100%, 10px 84%);
+  flex: none;
+  min-height: 38px;
+  padding: 0 18px 0 16px;
+  color: var(--header);
+  font: 800 16px/1 var(--font-text);
+  letter-spacing: 0.04em;
+  transform: rotate(-2deg);
+}
+html[data-bet] .bet-lock .bet-skip:hover:not(:disabled) { --fill: var(--red); --under: var(--cream); color: var(--on-brand); }
+html[data-bet] .bet-lock .bet-skip:active:not(:disabled) { transform: rotate(-2deg) translate(3px, 3px); }
+
+/* ---------- one angled bet card: odds, labelled payout, bet ---------- */
+html[data-bet] .bet-slot {
+  position: relative;
+  isolation: isolate;
+  display: none;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  max-height: none;
+  margin: 0 2px 4px 0;
+  padding: 8px 10px 8px;
+  background: none;
+  border: 0;
+  overflow: visible;
+  opacity: 1;
+  pointer-events: auto;
+}
+html[data-bet="open"] .bet-slot:not(:empty) { display: grid; }
+html[data-bet] .bet-plate-face {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--panel);
+  clip-path: polygon(0 0, calc(100% - 12px) 0, 100% 12px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+}
+html[data-bet] .bet-slot.has-mine .bet-plate-face { background: var(--cream); }
+html[data-bet] .bet-slot.has-mine { color: var(--header); }
+html[data-bet] .bet-slot.is-out { opacity: 0.55; }
+html[data-bet] .bet-slot.is-hit:not(.has-mine) .bet-plate-face { background: var(--red-deep); }
+
+html[data-bet] .bet-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+html[data-bet] .bet-odds {
+  font: 800 20px/1 var(--font-text);
+  font-variant-numeric: tabular-nums lining-nums;
+  letter-spacing: 0;
+  color: var(--cream);
+  white-space: nowrap;
+}
+html[data-bet] .bet-preview-amt {
+  font: 700 14px/1.15 var(--font-text);
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+html[data-bet] .bet-slot.has-mine .bet-odds,
+html[data-bet] .bet-slot.has-mine .bet-preview-amt { color: var(--header); }
+html[data-bet] .bet-slot.has-mine .bet-preview-amt { color: var(--red-deep); }
+
+html[data-bet] .bet-actions { display: flex; gap: 4px; min-width: 0; }
+html[data-bet] .bet-slot .bet-btn {
+  --fill: var(--red);
+  --under: var(--header);
+  --shape: polygon(0 18%, 100% 0, calc(100% - 10px) 100%, 8px 82%);
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 32px;
+  padding: 0 10px 0 8px;
+  color: var(--on-brand);
+  font: 800 15px/1 var(--font-text);
+  letter-spacing: 0.02em;
+}
+html[data-bet] .bet-slot .bet-btn:hover:not(:disabled) { --fill: var(--cream); --under: var(--red); color: var(--header); }
+html[data-bet] .bet-slot.has-mine .bet-btn { --fill: var(--header); --under: var(--red); color: var(--cream); }
+html[data-bet] .bet-slot.has-mine .bet-btn:hover:not(:disabled) { --fill: var(--red); --under: var(--header); color: var(--on-brand); }
+html[data-bet] .bet-slot .bet-btn:disabled { --fill: var(--tint); --under: transparent; color: var(--ink-2); font-size: 13px; }
+html[data-bet] .bet-slot .bet-less {
+  --fill: var(--header);
+  --under: var(--cream);
+  --shape: polygon(0 0, 100% 16%, 100% 100%, 0 84%);
+  flex: none;
+  width: 30px;
+  min-height: 32px;
+  padding: 0;
+  font-size: 18px;
+}
+html[data-bet] .bet-slot .bet-less:hover:not(:disabled) { --fill: var(--red); }
+
+html[data-bet-live] .bet-slot.has-mine {
+  display: grid !important;
+  align-self: flex-start;
+  max-width: 100%;
+  margin: 0 0 2px;
+  padding: 4px 10px 4px 8px;
+  pointer-events: none;
+}
+html[data-bet-live] .bet-slot.has-mine .bet-plate-face { clip-path: polygon(0 0, 100% 0, calc(100% - 8px) 100%, 0 100%); }
+html[data-bet-live] .bet-slot :is(.bet-odds, .bet-actions) { display: none; }
+html[data-bet-live] .bet-head { justify-content: flex-start; }
+html[data-bet-live] .bet-preview-amt { font-size: 14px; color: var(--header); }
+
+html[data-bet] [data-betline] {
+  font: 700 14px/1.3 var(--font-text);
+  color: var(--cream);
+}
+html[data-bet] [data-betline]:empty { display: none; }
+html[data-bet] [data-betline][data-phase="offline"] { color: var(--bad); }
+html[data-bet-result] #hud [data-winner] { visibility: hidden; }
+html[data-bet="prompt"] #hud .brain-hint,
+html[data-bet="open"] #hud .brain-hint { visibility: hidden; }
+
+/* ---------- floating layer: overflow visible so titles and focus rings stay whole ---------- */
+html[data-bet] .bet-overlay { position: fixed; inset: 0; z-index: 6; pointer-events: none; overflow: visible; }
+
+html[data-bet] .bet-overlay .bet-alert {
+  --fill: var(--red);
+  --under: var(--cream);
+  --shape: polygon(0 12%, 100% 0, 96% 100%, 6% 88%);
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--bet-floor, 160px) + 16px);
+  translate: -50% 0;
+  gap: 16px;
+  min-height: 58px;
+  padding: 10px 24px 10px 20px;
+  color: var(--on-brand);
+  text-align: left;
+  pointer-events: auto;
+  transform: rotate(-3deg);
+}
+html[data-bet] .bet-overlay .bet-alert::after { transform: translate(6px, 6px); }
+html[data-bet] .bet-overlay .bet-alert:hover:not(:disabled) { --fill: var(--cream); --under: var(--red); color: var(--header); }
+html[data-bet] .bet-alert-copy { display: grid; gap: 3px; }
+html[data-bet] .bet-alert-mark { font: 400 22px/1 var(--font-display); letter-spacing: 0.04em; color: inherit; }
+html[data-bet] .bet-alert-sub { font: 700 13px/1.1 var(--font-text); letter-spacing: 0; text-transform: none; }
+html[data-bet] .bet-alert-num { font: 400 34px/1 var(--font-display); min-width: 0.6em; text-align: center; }
+html[data-bet] .bet-alert-bar {
+  position: absolute;
+  left: 6%;
+  right: 6%;
+  bottom: 6px;
+  height: 3px;
+  background: currentColor;
+  transform-origin: left center;
+}
+
+/* Dramatic result: offset red / bone / black sheets, title breaking the edge. */
+html[data-bet] .bet-banner {
+  --back: var(--red);
+  --mid: var(--cream);
+  --face: var(--header);
+  --ink: var(--cream);
+  --big: var(--accent);
+  position: absolute;
+  left: 50%;
+  top: max(140px, min(34svh, calc(100svh - var(--bet-floor, 280px) - 140px)));
+  translate: -50% -50%;
+  transform: rotate(-4deg);
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  width: min(440px, calc(100vw - 48px));
+  padding: 8px 28px 26px;
+  background: none;
+  border: 0;
+  color: var(--ink);
+  text-align: center;
+  cursor: pointer;
+  pointer-events: auto;
+  isolation: isolate;
+  overflow: visible;
+}
+html[data-bet] .bet-banner[data-kind="win"] { --back: var(--header); --mid: var(--cream); --face: var(--red); --ink: var(--on-brand); }
+html[data-bet] .bet-banner[data-kind="loss"] { --back: var(--red-deep); --mid: var(--no-data); --face: var(--header); --big: var(--bad); }
+html[data-bet] .bet-banner[data-kind="even"] { --back: var(--red-deep); --mid: var(--cream); --face: var(--panel); }
+html[data-bet] .bet-banner-layers { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+html[data-bet] .bet-banner-layers i { position: absolute; inset: 0; display: block; }
+html[data-bet] .bet-banner-layers i:nth-child(1) {
+  background: var(--back);
+  inset: -16px -26px -20px -14px;
+  clip-path: polygon(0 0, 100% 12%, 92% 100%, 10% 90%);
+  transform: rotate(5deg);
+}
+html[data-bet] .bet-banner-layers i:nth-child(2) {
+  background: var(--mid);
+  inset: -8px -10px;
+  clip-path: polygon(6% 0, 100% 5%, 96% 100%, 0 92%);
+  transform: rotate(-2.4deg);
+}
+html[data-bet] .bet-banner-layers i:nth-child(3) {
+  background: var(--face);
+  clip-path: polygon(0 10%, 100% 0, calc(100% - 18px) 100%, 14px 90%);
+}
+
+html[data-bet] .bet-banner-title {
+  position: relative;
+  isolation: isolate;
+  justify-self: start;
+  margin: -28px 0 0 -40px;
+  padding: 8px 20px 6px;
+  font: 400 38px/1 var(--font-display);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--header);
+  transform: rotate(-6deg);
+}
+html[data-bet] .bet-banner-title::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--cream);
+  clip-path: polygon(0 10%, 100% 0, 96% 100%, 4% 88%);
+}
+html[data-bet] .bet-banner[data-kind="win"] .bet-banner-title { color: var(--cream); }
+html[data-bet] .bet-banner[data-kind="win"] .bet-banner-title::before { background: var(--header); }
+html[data-bet] .bet-banner-big {
+  margin: 0;
+  font: 400 clamp(52px, 6.4vw, 80px)/0.95 var(--font-display);
+  color: var(--big);
+  white-space: nowrap;
+}
+html[data-bet] .bet-banner-sub { margin: 0; font: italic 800 18px/1.25 var(--font-accent); color: var(--ink); text-wrap: balance; }
+html[data-bet] .bet-banner .bet-rebuy { margin-top: 8px; }
+html[data-bet] .bet-overlay .bet-banner .bet-banner-close {
+  --fill: var(--header);
+  --under: var(--cream);
+  --shape: polygon(10% 0, 100% 10%, 90% 100%, 0 90%);
+  position: absolute;
+  top: -12px;
+  right: -8px;
+  width: 36px;
+  min-height: 36px;
+  padding: 0;
+  font-size: 22px;
+  color: var(--cream);
+}
+html[data-bet] .bet-overlay .bet-banner .bet-banner-close:hover:not(:disabled) { --fill: var(--cream); color: var(--header); }
+
+html[data-bet] .bet-bar .bet-wallet-btn { --fill: var(--header); --under: var(--hairline); min-height: 32px; font-size: 12px; }
+html[data-bet] .bet-wallet {
+  position: fixed;
+  z-index: 50;
+  isolation: isolate;
+  display: grid;
+  gap: 6px;
+  padding: 16px 18px;
+  background: none;
+  border: 0;
+}
+html[data-bet] .bet-wallet::before {
+  content: "";
+  position: absolute;
+  inset: 0 -10px;
+  z-index: -1;
+  background: var(--red);
+  clip-path: polygon(0 10%, 100% 0, 94% 100%, 6% 92%);
+}
+html[data-bet] .bet-wallet-title { margin: -28px 0 6px -8px; font: 400 26px/1 var(--font-display); text-transform: uppercase; transform: rotate(-5deg); }
+html[data-bet] .bet-wallet .bet-wallet-opt { --fill: var(--header); justify-content: flex-start; font: 400 17px/1 var(--font-display); padding: 0 18px; }
+html[data-bet] .bet-wallet .bet-wallet-opt:nth-of-type(2) { margin-left: 10px; }
+html[data-bet] .bet-wallet .bet-wallet-opt:nth-of-type(3) { margin-left: 20px; }
+html[data-bet] .bet-wallet .bet-wallet-opt:nth-of-type(4) { margin-left: 30px; }
+html[data-bet] .bet-wallet .bet-wallet-opt:is(:hover, :focus-visible) { --fill: var(--cream); color: var(--header); }
+
+@media (prefers-reduced-motion: no-preference) {
+  html[data-bet="open"] .bet-slot { animation: bet-cut-in 280ms var(--ease-out) backwards; animation-delay: calc(var(--i, 0) * 30ms); }
+  html[data-bet="open"] .bet-slot.is-hit { animation: bet-hit 240ms var(--ease-out); }
+  html[data-bet="open"] .bet-lock { animation: bet-cut-in 240ms var(--ease-out) backwards; }
+  html[data-bet] .bet-timer[data-low="true"] { animation: bet-thump 1s var(--ease-out) infinite; }
+  html[data-bet] .bet-overlay .bet-alert { animation: bet-cut-in 280ms var(--ease-out) backwards; }
+  html[data-bet] .bet-alert-bar { animation: bet-run-out var(--ms, 4s) linear forwards; }
+  html[data-bet] .bet-banner.is-in { animation: bet-slam 360ms cubic-bezier(0.2, 1.3, 0.4, 1) backwards; }
+  html[data-bet] .bet-banner.is-in .bet-banner-big { animation: bet-stamp 400ms 80ms var(--ease-out) backwards; }
+}
+@keyframes bet-cut-in { from { opacity: 0; translate: -18px 10px; } }
+@keyframes bet-hit { 40% { scale: 1.04; rotate: -1.5deg; } }
+@keyframes bet-thump { 0% { scale: 1.06; } 40%, 100% { scale: 1; } }
+@keyframes bet-run-out { to { transform: scaleX(0); } }
+@keyframes bet-slam { from { opacity: 0; translate: -70% -40%; rotate: -10deg; } }
+@keyframes bet-stamp { from { opacity: 0; scale: 1.6; } }
+@media (prefers-reduced-motion: reduce) {
+  html[data-bet] .bet-timer-bar { transition: none; }
+  html[data-bet] .bet-alert-bar { display: none; }
+}
+
+@media (max-width: 1240px) and (min-width: 801px) {
+  html[data-bet] .bet-lock { flex-wrap: wrap; row-gap: 8px; }
+  html[data-bet] .bet-amount { order: 9; flex-basis: 100%; max-width: none; }
+}
+
+@media (max-width: 1180px) and (min-width: 801px) {
+  html[data-bet] .bet-head { flex-wrap: wrap; gap: 2px 8px; }
+  html[data-bet] .bet-odds { font-size: 18px; }
+  html[data-bet] .bet-preview-amt { font-size: 14px; }
+}
+
+@media (max-width: 800px) {
+  html[data-bet] .bet-bar { flex: 1 1 auto; gap: 6px; margin-left: auto; }
+  html[data-bet] .bet-bank { min-height: 34px; padding: 0 12px; gap: 6px; }
+  html[data-bet] .bet-bank-amt { font-size: 20px; }
+  html[data-bet] .bet-bar :is(.bet-rebuy, .bet-reopen) { min-height: 36px; padding: 0 12px; font-size: 14px; }
+
+  html[data-bet] .bet-lock {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 6px;
+    padding: 0 2px 2px;
+  }
+  html[data-bet] .bet-timer { grid-area: 1 / 1; width: auto; height: 36px; gap: 5px; padding: 0 16px 0 9px; transform: rotate(-2deg); }
+  html[data-bet] .bet-timer-num { font-size: 20px; }
+  html[data-bet] .bet-timer-label { font-size: 12px; letter-spacing: 0.02em; }
+  html[data-bet] .bet-slip-top { letter-spacing: 0.02em; }
+  html[data-bet] .bet-slip { grid-area: 1 / 2; padding: 0; min-width: 0; }
+  html[data-bet] .bet-slip-main { font-size: 14px; }
+  html[data-bet] .bet-lock .bet-skip { grid-area: 1 / 3; min-height: 38px; padding: 0 12px; font-size: 15px; }
+  html[data-bet] .bet-chips { grid-area: 2 / 1 / 3 / 3; gap: 4px; margin-left: 0; padding: 2px 0; }
+  html[data-bet] .bet-chips .bet-chip { flex: 1 1 0; min-width: 0; min-height: 34px; padding: 0 4px; font-size: 14px; }
+  html[data-bet] .bet-amount { grid-area: 3 / 1 / 4 / -1; max-width: none; gap: 4px; }
+  html[data-bet] .bet-amount-box { width: 72px; }
+  html[data-bet] .bet-amount .bet-chip { min-width: 40px; padding: 0 8px; }
+  html[data-bet] .bet-lock .bet-clear { grid-area: 2 / 3; min-height: 34px; padding: 0 10px; font-size: 14px; }
+
+  html[data-bet] .bet-slot { gap: 3px; padding: 5px 6px 5px; margin: 0 1px 2px 0; }
+  html[data-bet] .bet-head { flex-direction: row; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 6px; }
+  html[data-bet] .bet-odds { font-size: 16px; }
+  html[data-bet] .bet-preview-amt { font-size: 14px; }
+  html[data-bet] .bet-slot .bet-btn { min-height: 34px; padding: 0 6px 0 4px; font-size: 14px; }
+  html[data-bet] .bet-slot .bet-less { width: 28px; min-height: 34px; }
+  html[data-bet-live] .bet-slot.has-mine { align-self: stretch; padding: 3px 8px 3px 6px; }
+
+  html[data-bet] .bet-overlay .bet-alert { gap: 10px; padding: 10px 16px; min-height: 54px; bottom: calc(var(--bet-floor, 240px) + 12px); }
+  html[data-bet] .bet-alert-mark { font-size: 18px; }
+  html[data-bet] .bet-alert-num { font-size: 28px; }
+
+  html[data-bet] .bet-banner { top: max(150px, min(32svh, calc(100svh - var(--bet-floor, 280px) - 120px))); padding: 6px 16px 20px; transform: rotate(-2deg); }
+  html[data-bet] .bet-banner-title { font-size: 28px; margin: -20px 0 0 -18px; padding: 6px 14px 4px; }
+  html[data-bet] .bet-banner-big { font-size: 48px; }
+  html[data-bet] .bet-banner-sub { font-size: 15px; }
+}

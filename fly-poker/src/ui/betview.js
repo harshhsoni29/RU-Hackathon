@@ -1,14 +1,34 @@
 /** Top-down betting camera. Hole cards face the lens; rail view puts them back toward each fly. */
 
 import * as THREE from 'three';
-import { TABLE } from './room.js';
 import { setCastTopView } from './flies.js';
+import { fitTopPose, padsFromHud } from './world/framing.js';
+
+function ease(t) {
+  return 1 - (1 - t) ** 3;
+}
+
+function hudPads() {
+  const hud = document.getElementById('hud');
+  const header = document.querySelector('#hud .top');
+  const dock = document.querySelector('#hud .dock');
+  const headerBox = header?.getBoundingClientRect();
+  const dockBox = dock?.getBoundingClientRect();
+  return padsFromHud({
+    height: window.innerHeight || 1,
+    width: window.innerWidth || 1,
+    hudHidden: !hud || hud.hidden || hud.getClientRects().length === 0,
+    titleOpen: false,
+    headerBottom: headerBox && headerBox.height > 2 ? headerBox.bottom : null,
+    dockTop: dockBox && dockBox.height > 2 ? dockBox.top : null,
+  });
+}
 
 export function mountBetView(view, { getDealModule, getDealLayer } = {}) {
   const button = document.createElement('button');
   button.type = 'button';
   button.id = 'bet-view';
-  button.textContent = 'Betting view';
+  button.textContent = 'Top view';
   button.setAttribute('aria-pressed', 'false');
   const dock = document.querySelector('#hud .controls');
   if (dock) dock.appendChild(button);
@@ -16,18 +36,12 @@ export function mountBetView(view, { getDealModule, getDealLayer } = {}) {
 
   const camera = view.camera;
   const controls = view.controls;
+  const renderer = view.renderer;
   const orbitUpdate = controls.update.bind(controls);
-  const lampGroup = view.lamp && view.lamp.bulb ? view.lamp.bulb.parent : null;
-  const beams = [];
-  view.scene.traverse((obj) => {
-    if (obj.name === 'ceiling-beam') beams.push(obj);
-  });
-
-  function setBeams(visible) {
-    for (const beam of beams) beam.visible = visible;
-  }
   let mode = 'rail';
   let saved = null;
+  let savedFog = null;
+  let tween = null;
 
   function paintCards(next) {
     const mod = typeof getDealModule === 'function' ? getDealModule() : null;
@@ -40,47 +54,97 @@ export function mountBetView(view, { getDealModule, getDealLayer } = {}) {
     }
   }
 
-  const header = document.querySelector('#hud .top');
-  const dockEl = document.querySelector('#hud .dock');
-
-  // Fit the table, the flies and their name tags into the strip of screen between the header and
-  // the dock, so the HUD never covers a seat.
   function applyTop() {
-    const aspect = camera.aspect > 0.05 ? camera.aspect : 1;
-    const H = window.innerHeight || 1;
-    const top = header ? header.getBoundingClientRect().bottom : 0;
-    const bottom = dockEl ? H - dockEl.getBoundingClientRect().top : 0;
-    const band = Math.max(0.3, (H - top - bottom) / H);
-    const halfX = Math.max(TABLE.apronRx, TABLE.feltRx) + 1.5;
-    const halfZ = Math.max(TABLE.apronRz, TABLE.feltRz) + 1.3;
-    const fov = 62;
-    const tan = Math.tan(THREE.MathUtils.degToRad(fov) / 2);
-    const dist = Math.max(halfZ / (tan * band), halfX / (tan * aspect)) + 0.35;
-    const shiftZ = ((bottom - top) / H) * tan * dist;
-    camera.fov = fov;
-    camera.up.set(0, 0, -1);
-    camera.position.set(TABLE.x, TABLE.top + dist, TABLE.z + shiftZ);
-    camera.lookAt(TABLE.x, TABLE.top, TABLE.z + shiftZ);
+    const w = window.innerWidth || 1;
+    const h = window.innerHeight || 1;
+    const pose = fitTopPose({ width: w, height: h, ...hudPads() });
+    camera.fov = pose.fov;
+    camera.up.set(pose.up.x, pose.up.y, pose.up.z);
+    camera.position.set(pose.position.x, pose.position.y, pose.position.z);
+    camera.lookAt(pose.target.x, pose.target.y, pose.target.z);
+    camera.far = pose.far;
     camera.updateProjectionMatrix();
-    if (lampGroup) lampGroup.visible = false;
-    setBeams(false);
+    const fog = view.scene.fog;
+    if (fog && fog.isFog) {
+      if (!savedFog) savedFog = { near: fog.near, far: fog.far };
+      fog.near = Math.max(fog.near, pose.dist + 2);
+      fog.far = Math.max(fog.far, pose.dist + 28);
+    }
+    view.backdrop.setOverhead(true);
     paintCards('top');
   }
 
-  function showTop() {
-    if (mode === 'top') return;
-    saved = {
+  function snapshot() {
+    return {
       position: camera.position.clone(),
       target: controls.target.clone(),
+      up: camera.up.clone(),
       fov: camera.fov,
+      far: camera.far,
+      quat: camera.quaternion.clone(),
+      exposure: renderer.toneMappingExposure,
     };
+  }
+
+  function startTween(toTop) {
+    const from = snapshot();
+    if (toTop) applyTop();
+    else {
+      camera.up.copy(saved.up);
+      camera.position.copy(saved.position);
+      camera.fov = saved.fov;
+      camera.far = saved.far || 48;
+      controls.target.copy(saved.target);
+      camera.updateProjectionMatrix();
+      camera.lookAt(saved.target);
+    }
+    const to = snapshot();
+    if (toTop) {
+      camera.position.copy(from.position);
+      camera.quaternion.copy(from.quat);
+      camera.up.copy(from.up);
+      camera.fov = from.fov;
+    } else {
+      camera.position.copy(from.position);
+      camera.quaternion.copy(from.quat);
+      camera.up.copy(from.up);
+      camera.fov = from.fov;
+    }
+    tween = { from, to, start: performance.now(), dur: 720, toTop };
+  }
+
+  function stepTween(now) {
+    if (!tween) return false;
+    const t = Math.min(1, (now - tween.start) / tween.dur);
+    const k = ease(t);
+    camera.position.lerpVectors(tween.from.position, tween.to.position, k);
+    camera.quaternion.slerpQuaternions(tween.from.quat, tween.to.quat, k);
+    camera.up.lerpVectors(tween.from.up, tween.to.up, k).normalize();
+    camera.fov = THREE.MathUtils.lerp(tween.from.fov, tween.to.fov, k);
+    camera.far = THREE.MathUtils.lerp(tween.from.far, tween.to.far, k);
+    camera.updateProjectionMatrix();
+    if (t >= 1) {
+      const doneTop = tween.toTop;
+      tween = null;
+      if (!doneTop) {
+        controls.enabled = true;
+        orbitUpdate();
+      }
+    }
+    return true;
+  }
+
+  function showTop() {
+    if (mode === 'top' || tween?.toTop) return;
+    saved = snapshot();
     mode = 'top';
     controls.enabled = false;
-    button.textContent = 'Rail view';
+    button.textContent = 'Table view';
     button.setAttribute('aria-pressed', 'true');
     button.classList.add('on');
     setCastTopView(true);
-    applyTop();
+    renderer.toneMappingExposure = saved.exposure + 0.06;
+    startTween(true);
   }
 
   function showRail() {
@@ -88,25 +152,22 @@ export function mountBetView(view, { getDealModule, getDealLayer } = {}) {
     mode = 'rail';
     paintCards('rail');
     setCastTopView(false);
-    camera.up.set(0, 1, 0);
-    camera.position.copy(saved.position);
-    camera.fov = saved.fov;
-    camera.updateProjectionMatrix();
-    controls.target.copy(saved.target);
-    controls.enabled = true;
-    if (lampGroup) lampGroup.visible = true;
-    setBeams(true);
-    button.textContent = 'Betting view';
+    renderer.toneMappingExposure = saved.exposure;
+    if (savedFog && view.scene.fog) {
+      view.scene.fog.near = savedFog.near;
+      view.scene.fog.far = savedFog.far;
+      savedFog = null;
+    }
+    view.backdrop.setOverhead(false);
+    button.textContent = 'Top view';
     button.setAttribute('aria-pressed', 'false');
     button.classList.remove('on');
-    orbitUpdate();
+    startTween(false);
   }
 
   controls.update = function update() {
-    if (mode === 'top') {
-      applyTop();
-      return;
-    }
+    if (stepTween(performance.now())) return;
+    if (mode === 'top') return;
     return orbitUpdate();
   };
 

@@ -3,95 +3,38 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Full House-flies</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;600&family=Young+Serif&display=swap" rel="stylesheet" />
+  <title>Full Houseflies</title>
+  <meta name="description" content="A 3D poker room where six flies play Texas Hold'em and you bet play money on who wins the hand." />
+  <meta name="theme-color" content="#070506" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="application-name" content="Full Houseflies" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Full Houseflies" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:title" content="Full Houseflies" />
+  <meta property="og:description" content="Watch six flies play Hold'em from the rail, then bet play money on the winner." />
+  <meta property="og:image" content="./preview.jpg" />
+  <meta property="og:image:type" content="image/jpeg" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="The Full Houseflies title over a 3D poker table where flies play cards" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Full Houseflies" />
+  <meta name="twitter:description" content="Watch six flies play Hold'em from the rail, then bet play money on the winner." />
+  <meta name="twitter:image" content="./preview.jpg" />
+  <meta name="twitter:image:alt" content="The Full Houseflies title over a 3D poker table where flies play cards" />
+  <link rel="icon" href="./favicon.png" />
+  <link rel="apple-touch-icon" href="./favicon.png" />
+  <link rel="preload" href="./src/ui/type/fonts/dela-gothic-one-400.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="./src/ui/type/fonts/bodoni-moda-800-italic.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="./src/ui/type/fonts/barlow-600.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="./src/ui/tokens.css" />
+  <link rel="stylesheet" href="./src/ui/type/type.css" />
   <link rel="stylesheet" href="./src/ui/styles.css" />
-  <style>
-    #title {
-      position: fixed;
-      inset: 0;
-      z-index: 6;
-      display: grid;
-      place-items: center;
-      background: radial-gradient(ellipse at 50% 45%, rgba(40, 20, 14, 0.12) 0%, rgba(12, 8, 6, 0.68) 80%);
-      backdrop-filter: blur(3px) saturate(0.85);
-      color: #f6efe4;
-    }
-    #title[hidden] { display: none; }
-    #title .card {
-      width: min(540px, 92vw);
-      padding: 18px 32px 28px;
-      text-align: center;
-      background: rgba(28, 16, 12, 0.72);
-      border: 1px solid rgba(230, 194, 122, 0.35);
-      border-radius: 18px;
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
-    }
-    #title .logo {
-      width: 270px;
-      height: 225px;
-      margin: -18px auto -22px;
-      display: block;
-      filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.5));
-      animation: logo-in 0.9s cubic-bezier(0.2, 1.3, 0.4, 1) both;
-    }
-    #title .logo-fly { animation: logo-buzz 2.6s ease-in-out infinite; transform-origin: center; }
-    @keyframes logo-in { from { opacity: 0; transform: scale(0.6) rotate(-8deg); } }
-    @keyframes logo-buzz {
-      0%, 100% { transform: translate(0, 0) rotate(0); }
-      25% { transform: translate(1px, -2px) rotate(-4deg); }
-      75% { transform: translate(-1px, -1px) rotate(4deg); }
-    }
-    #title h1 {
-      font-family: Palatino, Georgia, serif;
-      letter-spacing: 0.1em;
-      font-weight: 600;
-      font-size: 42px;
-      margin: 6px 0 10px;
-      color: #f3d48f;
-      text-shadow: 0 2px 0 #5a2a16, 0 6px 18px rgba(0, 0, 0, 0.6);
-    }
-    #title h1 span { color: #f6efe4; font-style: italic; letter-spacing: 0.04em; }
-    #title p { color: #cbbba6; line-height: 1.45; }
-    #title ul {
-      display: flex;
-      justify-content: center;
-      gap: 14px;
-      margin: 18px 0 0;
-      padding: 0;
-      list-style: none;
-      color: #f6efe4;
-      font-size: 13px;
-    }
-    #title li { display: flex; flex-direction: column; align-items: center; gap: 6px; }
-    #title i {
-      display: block;
-      width: 18px;
-      height: 18px;
-      border-radius: 50%;
-      border: 1px solid rgba(255, 255, 255, 0.35);
-    }
-    #title button {
-      margin-top: 22px;
-      background: #1f7a4d;
-      border-color: #e6c27a;
-      font-size: 16px;
-      padding: 12px 22px;
-    }
-    #brain {
-      position: fixed;
-      top: 92px;
-      left: 16px;
-      width: min(360px, 92vw);
-      max-height: calc(100vh - 180px);
-      z-index: 3;
-      pointer-events: none;
-    }
-    #brain:not(:empty) { pointer-events: auto; }
-    .dock .plate .meta { font-size: 12px; white-space: nowrap; }
-  </style>
+  <link rel="stylesheet" href="./src/ui/ux.css" />
+  <link rel="stylesheet" href="./src/ui/brain.css" />
+  <link rel="stylesheet" href="./src/ui/betting.css" />
+  <link rel="stylesheet" href="./src/ui/flyguide.css" />
   <script type="importmap">
   {
     "imports": {
@@ -103,7 +46,13 @@
 </head>
 <body>
   <canvas id="view"></canvas>
-  <div id="boot">Loading the poker room…</div>
+  <div id="boot" role="status" aria-live="polite">
+    <div class="boot-slash" aria-hidden="true"></div>
+    <p class="boot-kicker type-label">Main Room</p>
+    <p class="boot-mark" aria-hidden="true">♠</p>
+    <p class="boot-title">Full<br />Houseflies</p>
+    <p class="boot-label" data-boot-label>Setting the table…</p>
+  </div>
   <script type="module" src="./src/main.js"></script>
 </body>
 </html>
