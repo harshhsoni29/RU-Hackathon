@@ -20,7 +20,7 @@
   color: var(--ink-2);
 }
 .house-bar b { font: 400 16px/1.2 var(--font-display); text-transform: uppercase; color: var(--cream); white-space: nowrap; }
-.house-on #hud :is(.controls, [data-howto], [data-help], [data-reset-confirm], .bet-skip, .bet-reopen) { display: none !important; }
+.house-on #hud :is(.controls, [data-howto], [data-help], [data-undo-toast], .bet-skip, .bet-reopen) { display: none !important; }
 .house-on #hud .dock-top { flex-wrap: nowrap; }
 .house-on #hud .bet-bar { flex: none; }
 @media (max-width: 800px) {

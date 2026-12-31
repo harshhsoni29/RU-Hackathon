@@ -114,7 +114,7 @@ html[data-input="pointer"][data-bet]:root :is(.bet-bar, .bet-lock, .bet-slot, .b
 }
 
 #boot .boot-title, #boot .boot-accent, #boot .boot-label {
-  animation: boot-in 420ms var(--ease-out) both;
+  animation: boot-in var(--open) var(--ease-out) both;
 }
 #boot .boot-accent { animation-delay: 70ms; }
 #boot .boot-label { animation-delay: 140ms; }
@@ -122,9 +122,9 @@ html[data-input="pointer"][data-bet]:root :is(.bet-bar, .bet-lock, .bet-slot, .b
   from { opacity: 0; transform: translate(-20px, 8px); }
 }
 
-#hud.is-in { animation: fade-in 320ms var(--ease-out) backwards; }
+#hud.is-in { animation: fade-in var(--open) var(--ease-out) backwards; }
 #hud.is-in .top, #hud.is-in .dock {
-  animation: hud-in 320ms var(--ease-out) both;
+  animation: hud-in var(--open) var(--ease-out) both;
 }
 #hud.is-in .dock { animation-delay: 60ms; }
 @keyframes hud-in { from { transform: translateY(14px); } }
@@ -134,12 +134,19 @@ html[data-input="pointer"][data-bet]:root :is(.bet-bar, .bet-lock, .bet-slot, .b
   from { opacity: 0; transform: translate(-50%, -42%) scale(0.94); }
 }
 
-.howto:not([hidden]), .help-pop:not([hidden]), .reset-pop:not([hidden]) {
+.howto:not([hidden]), .help-pop:not([hidden]) {
   animation: dialog-in 240ms var(--ease-out) both;
 }
 @keyframes dialog-in {
   from { opacity: 0; transform: translateX(-50%) translate(-18px, 12px); }
 }
+
+#hud.has-dialog .hud-scrim { animation: fade-in var(--open) var(--ease-out); }
+/* The menu grows out of the button that opened it. */
+.hud-more:not([hidden]) { transform-origin: 130px 100%; animation: menu-in 160ms var(--ease-out) both; }
+@keyframes menu-in { from { opacity: 0; transform: scale(0.8); } }
+.undo-toast:not([hidden]) { animation: toast-in 240ms var(--ease-out) both; }
+@keyframes toast-in { from { opacity: 0; transform: translate(-50%, 14px); } }
 
 #title li.is-stagger, .title-actions.is-stagger, .title-party.is-stagger, .plate.is-stagger {
   animation: stagger-in 260ms var(--ease-out) backwards;

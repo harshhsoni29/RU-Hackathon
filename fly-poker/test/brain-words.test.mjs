@@ -31,7 +31,7 @@ test('inspection keeps the cards seen at decision time and counts every rewired 
 
 test('numbers and urgency read plainly', () => {
   assert.equal(W.num(undefined), '—');
-  assert.equal(W.num(1250), '1,250');
+  assert.equal(W.num(1250), '1250');
   assert.equal(W.num(2500000), '2.5M');
   assert.equal(W.signed(-40), '−40');
   assert.equal(W.urgency({ stack: 50, bigBlind: 10 }), 'Short stack');

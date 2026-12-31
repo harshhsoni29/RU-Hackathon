@@ -45,7 +45,7 @@ export function mountHud() {
       </div>
       <div class="status sh-slab">
         <p class="street" data-street>Ready</p>
-        <p class="sub" data-sub>Deal when you are ready</p>
+        <p class="sub" data-sub>Place your bets, then deal</p>
         <p class="betline" data-betline hidden></p>
         <div class="board-row" data-board aria-label="Community cards"></div>
       </div>
@@ -53,21 +53,23 @@ export function mountHud() {
         <p class="pot-label">Pot</p>
         <p class="pot" data-pot>0</p>
         <p class="sub" data-note></p>
+        <i class="hand-track" data-track aria-hidden="true" hidden></i>
       </div>
     </header>
     <aside class="party-hud" data-party-hud hidden></aside>
-    <p class="brain-hint sh-slab" data-brain-hint>Click a fly to open its brain</p>
+    <p class="brain-hint sh-slab" data-brain-hint>Pick a fly to open its brain</p>
     <button type="button" class="sound-btn" data-sound aria-label="Sound effects"></button>
     <button type="button" class="guide-tab" data-guide-open aria-haspopup="dialog" aria-label="Open fly guide">Flies</button>
     <aside class="log-drawer" data-log-drawer aria-label="Action log">
       <button type="button" class="log-tab" data-log-tab aria-controls="action-log">Log</button>
       <div class="log sh-side" id="action-log" data-log></div>
     </aside>
+    <div class="hud-scrim" data-scrim aria-hidden="true"></div>
     <div class="howto sh-dialog" data-howto hidden role="dialog" aria-labelledby="howto-title">
       ${STACK}
       <h2 class="sh-dialog-title" id="howto-title">How to play</h2>
       <div class="sh-dialog-body">
-        <p>Deal, then step through each move. Bet play money on a fly before the cards fly. Click any fly to open its brain.</p>
+        <p>Bet play money on the fly you think will win, then deal and step through each move. Pick any fly to see how it thinks.</p>
         <button type="button" class="ui-btn ui-btn--primary sh-wedge" data-howto-ok>Got it</button>
       </div>
     </div>
@@ -79,21 +81,10 @@ export function mountHud() {
           <li><kbd>D</kbd> Deal a hand</li>
           <li><kbd>N</kbd> Next move</li>
           <li><kbd>A</kbd> Play or pause auto-play</li>
-          <li>Click a fly, or its name plate, to open the brain</li>
+          <li>Pick a fly, or its name plate, to open its brain</li>
           <li>Top view looks straight down at the table</li>
         </ul>
         <button type="button" class="ui-btn sh-wedge sh-wedge--ghost" data-help-close>Close</button>
-      </div>
-    </div>
-    <div class="reset-pop sh-dialog" data-reset-confirm hidden role="dialog" aria-labelledby="reset-title" aria-modal="true">
-      ${STACK}
-      <h2 class="sh-dialog-title" id="reset-title">Reset</h2>
-      <div class="sh-dialog-body">
-        <p>Start a new table with a fresh lineup? Stacks and the current hand are cleared.</p>
-        <div class="dialog-actions">
-          <button type="button" class="ui-btn ui-btn--primary sh-wedge" data-reset-yes>Reset table</button>
-          <button type="button" class="ui-btn sh-wedge sh-wedge--ghost" data-reset-no>Keep playing</button>
-        </div>
       </div>
     </div>
     <div class="winner-call" data-winner hidden>
@@ -102,6 +93,7 @@ export function mountHud() {
       <p class="winner-hand" data-winner-hand></p>
     </div>
     <footer class="dock">
+      <div class="undo-toast sh-slab" data-undo-toast role="status" hidden><span data-undo-text></span><button type="button" data-undo>Undo</button></div>
       <div class="dock-top">
         <div class="controls">
           <button type="button" class="ui-btn ui-btn--primary sh-wedge hud-primary" data-deal>Deal</button>
@@ -113,7 +105,7 @@ export function mountHud() {
           <span data-speed-label hidden>0.7s</span>
           <button type="button" class="ui-btn sh-slab" data-more aria-expanded="false" aria-controls="hud-more">More</button>
           <div class="hud-more sh-menu" id="hud-more" data-more-panel hidden>
-            <button type="button" class="sh-menu-item" data-reset>Reset table</button>
+            <button type="button" class="sh-menu-item" data-reset>New table</button>
             <button type="button" class="sh-menu-item" data-log-open>Action log</button>
             <button type="button" class="sh-menu-item" data-help-open>Help</button>
           </div>
@@ -145,7 +137,9 @@ export function mountHud() {
   const partyHud = root.querySelector('[data-party-hud]');
   const howto = root.querySelector('[data-howto]');
   const help = root.querySelector('[data-help]');
-  const resetPop = root.querySelector('[data-reset-confirm]');
+  const track = root.querySelector('[data-track]');
+  const undoToast = root.querySelector('[data-undo-toast]');
+  const undoText = root.querySelector('[data-undo-text]');
   const moreBtn = root.querySelector('[data-more]');
   const morePanel = root.querySelector('[data-more-panel]');
   const winnerCall = root.querySelector('[data-winner]');
@@ -173,7 +167,7 @@ export function mountHud() {
   bindFling(logDrawer, { axis: 'x', sign: 1, onClose: () => setLogOpen(false) });
 
   function markDialogs() {
-    const open = !help.hidden || !resetPop.hidden || !howto.hidden;
+    const open = !help.hidden || !howto.hidden;
     root.classList.toggle('has-dialog', open);
   }
 
@@ -195,11 +189,35 @@ export function mountHud() {
     markDialogs();
     if (open) help.querySelector('[data-help-close]').focus();
   }
-  function setResetConfirm(open) {
-    resetPop.hidden = !open;
-    markDialogs();
-    if (open) resetPop.querySelector('[data-reset-yes]').focus();
+
+  /** Says what just happened and offers a way back for a few seconds. Hovering or focusing it holds the clock. */
+  const UNDO_MS = 7000;
+  let undo = null;
+  let undoTimer = 0;
+  function hideUndo() {
+    clearTimeout(undoTimer);
+    undo = null;
+    undoToast.hidden = true;
   }
+  function holdUndo(on) {
+    clearTimeout(undoTimer);
+    if (!on && undo) undoTimer = setTimeout(hideUndo, UNDO_MS);
+  }
+  function showUndo(message, fn) {
+    undo = fn;
+    undoText.textContent = message;
+    undoToast.hidden = false;
+    holdUndo(false);
+  }
+  undoToast.addEventListener('pointerenter', () => holdUndo(true));
+  undoToast.addEventListener('pointerleave', () => holdUndo(false));
+  undoToast.addEventListener('focusin', () => holdUndo(true));
+  undoToast.addEventListener('focusout', () => holdUndo(false));
+  root.querySelector('[data-undo]').addEventListener('click', () => {
+    const back = undo;
+    hideUndo();
+    back?.();
+  });
 
   root.querySelector('[data-help-open]').addEventListener('click', () => {
     setMore(false);
@@ -210,20 +228,20 @@ export function mountHud() {
     setMore(false);
     setLogOpen(true);
   });
-  root.querySelector('[data-reset-no]').addEventListener('click', () => setResetConfirm(false));
-  root.querySelector('[data-reset-yes]').addEventListener('click', () => {
-    setResetConfirm(false);
-    handlers.reset.forEach((fn) => fn());
-  });
 
   if (localStorage.getItem(HINT_KEY) !== '1') {
     howto.hidden = false;
     markDialogs();
   }
-  root.querySelector('[data-howto-ok]').addEventListener('click', () => {
+  function closeHowto() {
     howto.hidden = true;
     localStorage.setItem(HINT_KEY, '1');
     markDialogs();
+  }
+  root.querySelector('[data-howto-ok]').addEventListener('click', closeHowto);
+  root.querySelector('[data-scrim]').addEventListener('click', () => {
+    if (!help.hidden) setHelp(false);
+    if (!howto.hidden) closeHowto();
   });
 
   function hideBrainHint() {
@@ -244,7 +262,9 @@ export function mountHud() {
   auto.addEventListener('click', () => handlers.auto.forEach((fn) => fn()));
   reset.addEventListener('click', () => {
     setMore(false);
-    setResetConfirm(true);
+    for (const fn of handlers.reset) {
+      Promise.resolve(fn()).then((done) => { if (done) showUndo(done.message, done.undo); });
+    }
   });
   stats.addEventListener('click', (event) => {
     const button = event.target.closest('[data-fly]');
@@ -255,7 +275,7 @@ export function mountHud() {
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
     if (!help.hidden) setHelp(false);
-    if (!resetPop.hidden) setResetConfirm(false);
+    if (!howto.hidden) closeHowto();
     if (!morePanel.hidden) setMore(false);
   });
 
@@ -333,10 +353,15 @@ export function mountHud() {
     const action = primaryAction(state, busy);
     street.textContent = streetLabel(state);
     const actor = state?.seats?.find((seat) => seat.isActor);
-    sub.textContent = actor ? `${actor.name} to act` : (state?.message || (live ? 'Hand in play' : 'Deal when you are ready'));
+    sub.textContent = actor ? `${actor.name} to act` : (state?.message || (live ? 'Hand in play' : 'Place your bets, then deal'));
     setOdometer(pot, String(state?.pot ?? 0));
     note.textContent = state?.handNumber ? (state.handLimit ? `${state.handNumber} of ${state.handLimit}` : `Hand ${state.handNumber}`) : '';
     const over = !shared && sessionOver(state);
+    track.hidden = shared || !state?.handLimit || !state.handNumber;
+    if (!track.hidden) {
+      track.style.setProperty('--of', state.handLimit);
+      track.style.setProperty('--at', state.handNumber);
+    }
     root.toggleAttribute('data-session-over', over);
     if (over && recap) sub.textContent = recap;
     if (shared) {

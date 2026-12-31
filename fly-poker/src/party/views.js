@@ -12,7 +12,7 @@ export const NOTE_OFFLINE_BOTS = 'Game server is offline. Playing bots on this d
 export const lobbyNote = ({ online, rooms } = {}) => (online ? NOTE : rooms ? NOTE_OFFLINE_TABS : NOTE_OFFLINE_BOTS);
 
 export const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const num = (n) => Number(n).toLocaleString('en-US');
+const num = (n) => String(Number(n));
 const signed = (n) => (n > 0 ? `+${num(n)}` : n < 0 ? `−${num(-n)}` : '±0');
 const ordinal = (n) => `${n}${['th', 'st', 'nd', 'rd'][(n % 100 > 10 && n % 100 < 14) ? 0 : n % 10] || 'th'}`;
 const LAYERS = '<span class="pt-layers" aria-hidden="true"><span></span><span></span><span></span></span>';

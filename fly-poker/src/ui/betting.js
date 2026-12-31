@@ -405,7 +405,7 @@ export function initBetting(options = {}) {
   // The countdown waits while the player reads help or a fly's brain, or is in another tab.
   const shared = () => root.classList.contains('house-on');
   const reading = () => !shared() && (document.hidden
-    || !!document.querySelector('#brain .is-open, #brain.is-open, .fg.is-open, [data-howto]:not([hidden]), [data-help]:not([hidden]), [data-reset-confirm]:not([hidden])'));
+    || !!document.querySelector('#brain .is-open, #brain.is-open, .fg.is-open, [data-howto]:not([hidden]), [data-help]:not([hidden])'));
 
   function tickWindow() {
     const now = performance.now();
@@ -601,7 +601,7 @@ export function initBetting(options = {}) {
       if (!open) continue;
       c.less.setAttribute('aria-label', `Take ${money(Math.min(ui.chip, mine))} off ${name}`);
       c.btn.disabled = out || !fits || !isOpen();
-      text(c.btn, out ? 'Out' : broke ? 'No chips' : !fits ? 'Limit hit' : (mine ? '+' : '') + money(ui.chip));
+      text(c.btn, out ? 'Out' : broke ? 'No chips' : !fits ? 'Limit hit' : (mine ? '+' : 'Bet ') + money(ui.chip));
       c.btn.setAttribute('aria-label', out
         ? `${name} is out and cannot be backed`
         : fits

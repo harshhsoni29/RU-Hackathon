@@ -500,27 +500,69 @@ try {
     tick();
   });
 
-  hud.onReset(() => {
-    if (!entered || busy || partyGame?.active) return;
-    stopAuto();
-    hud.setError('');
-    lineup = pickLineup(() => Math.random());
+  function seatLineup(next) {
+    lineup = next;
     cast = placeCast(view.scene, lineup);
     syncSeatDeps();
     seatOf = (flyId) => lineup.findIndex((fly) => fly.id === flyId) + 1;
     betting.setPlayers(lineup.map((fly) => fly.name));
-    table = createTable({ seed: liveSeed(), flies: lineup, handLimit: SOLO_HANDS, resetStacks: true });
-    tally = { bets: 0, paid: 0, net: 0 };
+  }
+
+  /** Swap in a solo table, new or put back by Undo. Any open bet goes back to the player. */
+  function seatTable(next) {
+    stopAuto();
+    hud.setError('');
+    seatLineup(next.lineup);
+    table = next.table;
+    tally = next.tally;
     hud.setRecap(sessionRecap(tally));
     anteClear = false;
     winners.clear();
-    wasLive = false;
+    wasLive = table.phase === 'betting';
     betDeadline = 0;
     betting.forget();
-    betting.cancel().then(() => { readyNextHand(); betting.openWindow({ stillWanted: () => !wasLive }); });
     selectedId = null;
     if (brain && brainMod?.hideBrain) brainMod.hideBrain(brain);
-    refresh();
+    const state = refresh();
+    const live = wasLive;
+    if (live) runDealAnimation(state);
+    return betting.cancel().then(() => {
+      if (table !== next.table || partyGame?.active) return;
+      if (live) { betting.lock(); return; }
+      if (!getPublicState(table).canDeal) return;
+      readyNextHand();
+      betting.openWindow({ stillWanted: () => !wasLive });
+    });
+  }
+
+  let resetting = false;
+  /** Wait out a move that is still animating, so a press is never ignored. */
+  async function settled() {
+    while (busy) await new Promise((resolve) => setTimeout(resolve, 40));
+  }
+  hud.onReset(async () => {
+    if (!entered || resetting || partyGame?.active) return null;
+    resetting = true;
+    stopAuto();
+    await settled();
+    resetting = false;
+    if (partyGame?.active) return null;
+    const before = { lineup, table, tally };
+    const flies = pickLineup(() => Math.random());
+    const bank = betting.balance;
+    await seatTable({
+      lineup: flies,
+      table: createTable({ seed: liveSeed(), flies, handLimit: SOLO_HANDS, resetStacks: true }),
+      tally: { bets: 0, paid: 0, net: 0 },
+    });
+    return {
+      message: betting.balance > bank ? 'New table. Your bet was returned' : 'New table',
+      async undo() {
+        stopAuto();
+        await settled();
+        if (!partyGame?.active) seatTable(before);
+      },
+    };
   });
 
   hud.onSelect(openBrain);
@@ -609,13 +651,7 @@ try {
     getTable: () => table,
     setTable: (next) => { table = next; },
     getLineup: () => lineup,
-    setLineup(next) {
-      lineup = next;
-      cast = placeCast(view.scene, lineup);
-      syncSeatDeps();
-      seatOf = (flyId) => lineup.findIndex((fly) => fly.id === flyId) + 1;
-      betting.setPlayers(lineup.map((fly) => fly.name));
-    },
+    setLineup: seatLineup,
     setEntered: (on) => { entered = on; },
     closeBrain() {
       selectedId = null;

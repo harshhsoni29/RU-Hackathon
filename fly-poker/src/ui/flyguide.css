@@ -132,6 +132,7 @@
 }
 
 @media (max-width: 800px) {
+  #title .lineup button { min-height: 40px; }
   #hud .guide-tab { top: 136px; width: 32px; min-height: 64px; padding: 8px 0; font-size: 14px; }
   .fg-shell { height: 100svh; gap: 10px; padding: 12px; }
   .fg-top { padding: 0; gap: 10px; }
@@ -197,3 +198,9 @@
   .fg-strip .fg-icon { width: 30px; height: 30px; margin: 6px 0 4px; }
 }
 html.is-slow .fg-hero::before, html.is-slow .fg-shot { animation: none; }
+
+/* Short phones: the entry points sit side by side, clear of the betting dock. */
+@media (max-width: 800px) and (max-height: 700px) {
+  #hud .guide-tab { top: 72px; }
+  #hud > .sound-btn { top: 72px; left: 42px; }
+}

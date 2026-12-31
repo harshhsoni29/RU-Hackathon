@@ -33,7 +33,7 @@ export function mountHouse({ title, hud, game, betting, gate }) {
 
   const enterBtn = document.createElement('button');
   enterBtn.type = 'button';
-  enterBtn.className = 'ui-btn sh-wedge';
+  enterBtn.className = 'ui-btn sh-wedge sh-wedge--ghost';
   enterBtn.dataset.table = '';
   enterBtn.textContent = 'Watch the table';
   title.root.querySelector('.title-actions')?.append(enterBtn);

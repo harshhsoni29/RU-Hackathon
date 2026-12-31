@@ -608,7 +608,7 @@ html[data-bet] .bet-wallet .bet-wallet-opt:is(:hover, :focus-visible) { --fill: 
   html[data-bet] .bet-lock .bet-clear { grid-area: 2 / 3; min-height: 34px; padding: 0 10px; font-size: 14px; }
 
   html[data-bet] .bet-slot { gap: 3px; padding: 5px 6px 5px; margin: 0 1px 2px 0; }
-  html[data-bet] .bet-head { flex-direction: row; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 6px; }
+  html[data-bet] .bet-head { flex-direction: column; align-items: flex-start; gap: 2px; }
   html[data-bet] .bet-odds { font-size: 16px; }
   html[data-bet] .bet-preview-amt { font-size: 14px; }
   html[data-bet] .bet-slot .bet-btn { min-height: 34px; padding: 0 6px 0 4px; font-size: 14px; }
@@ -623,4 +623,18 @@ html[data-bet] .bet-wallet .bet-wallet-opt:is(:hover, :focus-visible) { --fill: 
   html[data-bet] .bet-banner-title { font-size: min(28px, calc((100cqi - 44px) / (var(--n, 12) * 0.7))); margin: -20px 0 0 -18px; padding: 6px 14px 4px; }
   html[data-bet] .bet-banner-big { font-size: 48px; }
   html[data-bet] .bet-banner-sub { font-size: 15px; }
+}
+
+@media (max-width: 480px) and (max-height: 700px) {
+  html[data-bet] .bet-bank { min-height: 32px; padding: 0 8px; }
+  html[data-bet] .bet-bank-amt { font-size: 16px; }
+  html[data-bet] .bet-lock { gap: 4px; margin-top: 6px; }
+}
+
+@media (max-width: 800px) and (min-height: 760px) {
+  html[data-bet] .bet-slot :is(.bet-btn, .bet-less),
+  html[data-bet] .bet-chips .bet-chip,
+  html[data-bet] .bet-amount .bet-chip,
+  html[data-bet] .bet-lock .bet-clear { min-height: 40px; }
+  html[data-bet] .bet-slot .bet-less { width: 34px; }
 }

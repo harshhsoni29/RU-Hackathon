@@ -55,7 +55,7 @@ export const clamp01 = (v) => (known(v) ? Math.max(0, Math.min(1, v)) : 0);
 export const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 
 const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
-const whole = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
+const whole = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0, useGrouping: false });
 
 /** 1,250 up to five digits, then 125K. Unknown values are a dash. */
 export function num(v) {

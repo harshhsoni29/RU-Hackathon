@@ -28,7 +28,7 @@ export function mountTitle(onEnter, lineup = [], onGuide) {
       <p class="title-blurb">Six flies. One table. Bet on the winner.</p>
       <ul class="lineup">${roster}<li><button type="button" class="lineup-all" data-guide="" aria-haspopup="dialog">Fly guide</button></li></ul>
       <div class="title-actions">
-        <button type="button" class="ui-btn ui-btn--primary sh-wedge" data-enter>Take the rail</button>
+        <button type="button" class="ui-btn ui-btn--primary sh-wedge" data-enter>Play solo</button>
         <button type="button" class="ui-btn sh-wedge sh-wedge--ghost" data-shuffle>Shuffle flies</button>
       </div>
       <div class="title-party" data-party-slot></div>

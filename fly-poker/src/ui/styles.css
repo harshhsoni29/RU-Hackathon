@@ -125,7 +125,6 @@ html, body {
   clip-path: polygon(0 6%, 100% 0, 95% 100%, 3% 92%);
 }
 .sh-dialog-body { min-height: 0; overflow: hidden auto; }
-.dialog-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
 
 .sh-menu {
   position: relative;
@@ -216,7 +215,8 @@ button:disabled {
 #hud .hud-more[hidden],
 #hud .howto[hidden],
 #hud .help-pop[hidden],
-#hud .reset-pop[hidden],
+#hud .undo-toast[hidden],
+#hud .hand-track[hidden],
 #hud .winner-call[hidden],
 #hud .party-hud[hidden],
 #hud .error[hidden],
@@ -408,7 +408,7 @@ kbd {
 #hud[hidden] { display: none; }
 #hud.has-dialog, #hud.has-menu { z-index: 8; }
 
-.top, .log-drawer, .dock, .error, .howto, .help-pop, .reset-pop, .party-hud, .winner-call, .brain-hint {
+.top, .log-drawer, .dock, .error, .howto, .help-pop, .party-hud, .winner-call, .brain-hint {
   pointer-events: auto;
 }
 
@@ -492,6 +492,14 @@ kbd {
   font-variant-numeric: tabular-nums;
 }
 .potline .sub { color: #3d2f32; }
+/* One notch per hand in the session. */
+.hand-track {
+  display: block;
+  height: 4px;
+  margin-top: 4px;
+  --step: calc(100% / var(--of, 12));
+  background: linear-gradient(90deg, var(--red) calc(var(--step) * var(--at, 0)), rgb(61 47 50 / 0.28) 0);
+}
 
 .brain-hint {
   position: absolute;
@@ -515,7 +523,7 @@ kbd {
   overflow: auto;
 }
 
-.howto, .help-pop, .reset-pop {
+.howto, .help-pop {
   position: absolute;
   left: 50%;
   top: 18%;
@@ -523,12 +531,32 @@ kbd {
   width: min(400px, calc(100vw - 28px));
   z-index: 4;
 }
-.howto p, .help-pop p, .reset-pop p, .help-pop li {
+.howto p, .help-pop p, .help-pop li {
   margin: 0 0 8px;
   font-size: 15px;
   font-weight: 600;
   line-height: 1.4;
 }
+/* Dims the table behind a dialog. A tap on it closes the dialog. */
+.hud-scrim { display: none; position: fixed; inset: 0; z-index: 3; background: rgb(7 5 6 / 0.55); pointer-events: auto; }
+#hud.has-dialog .hud-scrim { display: block; }
+
+.undo-toast {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 12px);
+  z-index: 6;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px 4px 18px;
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.undo-toast button { min-height: 44px; padding: 0 14px; font-weight: 800; text-decoration: underline; text-underline-offset: 4px; }
+
 .help-pop ul { margin: 0 0 10px; padding-left: 18px; }
 .sh-dialog .ui-btn { align-self: flex-start; }
 
@@ -584,7 +612,7 @@ button { cursor: pointer; white-space: nowrap; font: inherit; color: var(--cream
   top: 112px;
   right: 0;
   display: flex;
-  align-items: stretch;
+  align-items: flex-start;
   transform: translateX(calc(100% - 36px));
   pointer-events: auto;
 }
@@ -705,6 +733,8 @@ button { cursor: pointer; white-space: nowrap; font: inherit; color: var(--cream
   bottom: calc(100% + 6px);
   z-index: 5;
 }
+/* The open menu covers the side tabs instead of sliding under them. */
+.dock:has(.hud-more:not([hidden])) { z-index: 3; }
 
 #bet-view {
   min-height: 44px;
@@ -734,7 +764,7 @@ button { cursor: pointer; white-space: nowrap; font: inherit; color: var(--cream
   padding: 5px 10px 5px 12px;
   overflow: visible;
   display: grid;
-  grid-template-columns: minmax(0, auto) max-content auto;
+  grid-template-columns: minmax(0, 1fr) max-content max-content;
   align-content: center;
   column-gap: 6px;
   row-gap: 1px;
@@ -751,6 +781,8 @@ button { cursor: pointer; white-space: nowrap; font: inherit; color: var(--cream
 }
 .plate .meta { grid-column: 1 / -1; grid-row: 2; color: var(--ink-2); font-size: 12px; font-weight: 700; }
 .plate .meta:empty, .plate .hand:empty { display: none; }
+/* Once any plate has a status line, all of them keep room for one, so the row stays level. */
+.stats:has(.meta:not(:empty)) .meta:empty { display: block; min-height: 1.4em; }
 .plate.acting { --sh-edge: var(--cream); }
 .plate.picked { --sh-fill: var(--tint); }
 .plate.folded .who, .plate.folded .chips, .plate.folded .meta { opacity: 0.62; }
@@ -789,7 +821,7 @@ button { cursor: pointer; white-space: nowrap; font: inherit; color: var(--cream
   .brand h1 { font-size: 16px; }
   .street { font-size: 18px; }
   .pot { font-size: 22px; }
-  .log-drawer { top: 108px; bottom: auto; }
+  .log-drawer { top: 160px; bottom: auto; }
   .brain-hint { bottom: 176px; font-size: 13px; }
   .brand { padding: 6px 14px 8px 12px; }
   .top { grid-template-columns: minmax(0, 1fr) auto; }
@@ -826,7 +858,25 @@ button { cursor: pointer; white-space: nowrap; font: inherit; color: var(--cream
   .plate .meta { grid-row: 3; }
 }
 
+/* Phones with height to spare get full-size betting targets, and each name plate sits closer to its own bet card than to the next row. */
+@media (max-width: 800px) {
+  .stats { row-gap: 9px; }
+  .seat { gap: 0; }
+}
+
 @media (max-width: 480px) {
   .controls { gap: 4px; }
-  #hud .controls > button { min-width: 0; min-height: 40px; padding-inline: 9px; font-size: 13px; letter-spacing: 0.02em; }
+  #hud .controls > button { min-width: 0; min-height: 40px; padding-inline: 7px; font-size: 13px; letter-spacing: 0.02em; }
+  #hud .controls > .hud-speed { min-width: 36px; }
+}
+
+/* Short phones: the betting dock takes most of the screen, so everything above it gets tighter. */
+@media (max-width: 800px) and (max-height: 700px) {
+  html[data-bet="open"] .status { display: none; }
+  html[data-bet="open"] .log-drawer { top: 92px; }
+}
+@media (max-width: 480px) and (max-height: 700px) {
+  #hud .controls > button { padding-inline: 6px; }
+  .controls { gap: 3px; }
+  .dock-top { gap: 4px; }
 }

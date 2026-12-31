@@ -11,8 +11,8 @@ const CLICKS = [
   ['[data-sound], [data-guide], [data-guide-open], [data-fg], [data-fly-pick], [data-deal], [data-next], [data-new-table], [data-auto], [data-fly], .bet-btn, .bet-less, .bet-clear, .bet-skip, .bet-rebuy, .fb-close', null],
   ['[data-act="quick"], [data-act="host"], [data-act="join"], [data-act="again"], [data-act="start"], [data-act="leave"], [data-act="bet"], [data-act="less"], [data-act="clear"], [data-act="lockin"], [data-act="copy"], [data-act="board"], [data-act="close"], [data-act="guide"], [data-act="brain"], [data-act="finish"], [data-act="bot"]', null],
   ['[data-enter]', 'enter'], ['[data-shuffle]', 'shuffle'], ['[data-speed-cycle]', 'speed'], ['#bet-view', 'view'],
-  ['[data-reset-yes]', 'reset'], ['[data-reset], [data-help-open]', 'open'],
-  ['[data-help-close], [data-reset-no], [data-howto-ok], .bet-banner-close', 'close'],
+  ['[data-reset]', 'reset'], ['[data-help-open]', 'open'],
+  ['[data-help-close], [data-undo], [data-scrim], [data-howto-ok], .bet-banner-close', 'close'],
   ['[data-act="mode"], [data-act="chip"], [data-act="scale"], [data-act="tab"], .bet-chip, [role="tab"]', 'select'],
 ];
 
