@@ -195,6 +195,19 @@ export function createSession(transport, { players = [], budgetMs = 1500, now = 
       }, ms, () => refresh());
     },
 
+    /** Set the running hand's bets aside, still in play. Resolves a ticket, or null when no hand is running. */
+    async setAside() {
+      const ticket = await enqueue(() => transport.setAside());
+      await refresh();
+      return ticket;
+    },
+    drop: (ticket) => enqueue(() => transport.drop(ticket)),
+    async restore(ticket) {
+      const round = await enqueue(() => transport.restore(ticket));
+      await refresh();
+      return round;
+    },
+
     async placeBet(seat, amount) {
       const out = await transport.placeBet({ round_id: state.round.id, seat, amount });
       state.balance = out.balance;

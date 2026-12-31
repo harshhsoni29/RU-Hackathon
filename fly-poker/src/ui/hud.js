@@ -507,6 +507,7 @@ export function mountHud() {
       recap = text;
       if (lastRender) render(...lastRender);
     },
+    hideUndo,
     onDeal(fn) { handlers.deal.push(fn); },
     onNext(fn) { handlers.next.push(fn); },
     onAuto(fn) { handlers.auto.push(fn); },

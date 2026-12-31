@@ -50,6 +50,7 @@ export function createLocalHouse({
   let bets = [];      // the player's bets this round
   let crowd = [];     // crowd bets this round: { npc, seat, amount }
   let plans = [];     // crowd bets still to come, latest first
+  let parked = 0;     // stakes on hands set aside, still in play
   const npcs = Array.from({ length: Math.max(0, npcCount) }, (_, i) => ({
     strategy: i % 2 === 0 ? "random" : "odds",
     balance: HOUSE.NPC_BANKROLL,
@@ -60,7 +61,7 @@ export function createLocalHouse({
 
   function save() {
     try {
-      storage?.setItem(HOUSE.STORE_KEY, JSON.stringify({ v: 2, balance, held: held(), nextRoundId, history }));
+      storage?.setItem(HOUSE.STORE_KEY, JSON.stringify({ v: 2, balance, held: held() + parked, nextRoundId, history }));
     } catch { /* storage full or blocked: keep playing in memory */ }
   }
   if (saved.refunded) save();
@@ -231,6 +232,40 @@ export function createLocalHouse({
       history = [...history, { p: r.players, w: winners }].slice(-HOUSE.ODDS_HISTORY);
       save();
       return { outcome: "settled", house_take: houseTake, round: view() };
+    },
+
+    /**
+     * Take a locked round off the table with its bets still in play, so another round can run meanwhile.
+     * Returns a ticket for restore() or drop(), or null when no hand is running.
+     */
+    setAside() {
+      if (round?.status !== "locked") return null;
+      const ticket = { round, bets, crowd, staked: held(), parked: true };
+      parked += ticket.staked;
+      round = null;
+      bets = [];
+      crowd = [];
+      plans = [];
+      save();
+      return ticket;
+    },
+    /** Give up a set-aside hand: its stake is lost, unless restore() brings the hand back. */
+    drop(ticket) {
+      if (!ticket?.parked) return;
+      ticket.parked = false;
+      parked -= ticket.staked;
+      save();
+    },
+    /** Put a set-aside hand back in play. Works once per ticket. */
+    restore(ticket) {
+      if (!ticket || ticket.used) return null;
+      if (live()) refund();
+      ticket.used = true;
+      if (ticket.parked) parked -= ticket.staked;
+      ticket.parked = false;
+      ({ round, bets, crowd } = ticket);
+      save();
+      return view();
     },
 
     cancel(id) {

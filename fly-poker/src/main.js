@@ -25,6 +25,7 @@ import { createBettingClient } from './betting/client.js';
 import { mountHouse } from './house/client.js';
 import { morphBusy, mountUx } from './ui/ux.js';
 import { mountType } from './ui/type/index.js';
+import { money } from './betting/words.js';
 import { sessionRecap } from './ui/hud-model.js';
 
 /** Solo sessions last this many hands, with fresh stacks each hand. */
@@ -180,6 +181,10 @@ try {
     lock: (...args) => gate.current.lock(...args),
     settle: (...args) => gate.current.settle(...args),
     cancel: (...args) => gate.current.cancel(...args),
+    // Only solo hands wait for the player.
+    setAside: () => soloTransport.setAside(),
+    drop: (ticket) => soloTransport.drop(ticket),
+    restore: (ticket) => soloTransport.restore(ticket),
     placeBet: (...args) => gate.current.placeBet(...args),
     withdraw: (...args) => gate.current.withdraw(...args),
     rebuy: (...args) => gate.current.rebuy(...args),
@@ -217,14 +222,17 @@ try {
       paused = false;
       const state = getPublicState(table);
       // A finished session has nothing to go back to, so it starts a new one.
-      seatTable(state.handLive || state.canDeal ? { lineup, table, tally } : freshTable());
+      seatTable(state.handLive || state.canDeal ? { lineup, table, tally, bets: pausedBets } : freshTable());
+      pausedBets = null;
       return;
     }
     readyNextHand();
     betting.openWindow({ stillWanted: () => !wasLive });
-  }, lineup, openGuide);
+  }, lineup, openGuide, () => betting.drop(pausedBets));
   /** The player left a solo table that is still waiting for them. */
   let paused = false;
+  /** The bets riding on that table's unfinished hand. */
+  let pausedBets = null;
   watchPanel(brain);
   view.controls.autoRotate = true;
   view.controls.autoRotateSpeed = 0.6;
@@ -338,6 +346,7 @@ try {
   }
 
   async function playDeal() {
+    hud.hideUndo();   // going back now would undo this hand's bet too
     await betting.lock();   // waits at most 1.5s on a slow betting server
     anteClear = false;
     winners.clear();
@@ -517,7 +526,7 @@ try {
     betting.setPlayers(lineup.map((fly) => fly.name));
   }
 
-  /** Swap in a solo table, new or put back by Undo. Any open bet goes back to the player. */
+  /** Swap in a solo table, new or put back with the bets on its hand. A bet on a hand not dealt yet is returned. */
   function seatTable(next) {
     stopAuto();
     hud.setError('');
@@ -537,7 +546,7 @@ try {
     if (live) runDealAnimation(state);
     return betting.cancel().then(() => {
       if (table !== next.table || partyGame?.active) return;
-      if (live) { betting.lock(); return; }
+      if (live) return next.bets ? betting.restore(next.bets) : betting.lock();
       if (!getPublicState(table).canDeal) return;
       readyNextHand();
       betting.openWindow({ stillWanted: () => !wasLive });
@@ -565,11 +574,15 @@ try {
     await settled();
     resetting = false;
     if (partyGame?.active) return null;
-    const before = { lineup, table, tally };
+    // Walking out on a running hand loses the bet, or New table would be a way to dodge it.
+    const bets = await betting.setAside();
+    if (bets) await betting.drop(bets);
+    const before = { lineup, table, tally, bets };
     const bank = betting.balance;
     await seatTable(freshTable());
     return {
-      message: betting.balance > bank ? 'New table. Your bet was returned' : 'New table',
+      message: bets?.staked ? `New table. You lost your ${money(bets.staked)} bet`
+        : betting.balance > bank ? 'New table. Your bet was returned' : 'New table',
       async undo() {
         stopAuto();
         await settled();
@@ -578,7 +591,7 @@ try {
     };
   });
 
-  /** Back to the title. The table waits as it was; an open bet goes back to the player. */
+  /** Back to the title. The table waits as it was, with any bet on a running hand still in play. */
   hud.onLeave(async () => {
     if (!entered || resetting || partyGame?.active) return;
     resetting = true;
@@ -589,7 +602,8 @@ try {
     paused = true;
     selectedId = null;
     if (brain && brainMod?.hideBrain) brainMod.hideBrain(brain);
-    const cancelled = betting.cancel();
+    pausedBets = await betting.setAside();
+    await betting.cancel();   // a hand not dealt yet: the bet goes back
     const topView = document.querySelector('#bet-view.on');
     topView?.click();
     hud.setError('');
@@ -598,9 +612,8 @@ try {
     view.controls.reset();
     view.controls.autoRotate = true;
     const state = getPublicState(table);
-    title.reopen({ lineup, resume: state.handLive || state.canDeal });
+    title.reopen({ lineup, resume: state.handLive || state.canDeal, riding: pausedBets?.staked ? money(pausedBets.staked) : '' });
     view.resize();
-    await cancelled;
   });
 
   hud.onSelect(openBrain);

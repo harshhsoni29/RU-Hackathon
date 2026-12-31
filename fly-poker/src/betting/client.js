@@ -6,6 +6,7 @@
  *   openRound({ players, window_seconds }) -> round
  *   lock(id) / cancel(id)         -> round
  *   settle(id, seats)             -> { round }
+ *   setAside() / restore(ticket) / drop(ticket) -> solo only: ticket | null / round / nothing
  *   placeBet({ round_id, seat, amount })   -> { balance, round, bets }
  *   withdraw({ round_id, seat?, amount? }) -> { withdrawn, balance, round, bets }
  *   rebuy() / setBalance(c) / resetBankroll(c) / deposit(c) -> { balance }
@@ -22,6 +23,9 @@ export function localTransport(house) {
     lock: async (id) => house.lock(id),
     settle: async (id, seats) => house.settle(seats, id),
     cancel: async (id) => house.cancel(id),
+    setAside: async () => house.setAside(),
+    drop: async (ticket) => house.drop(ticket),
+    restore: async (ticket) => house.restore(ticket),
     placeBet: async (body) => withBets(house.placeBet(body)),
     withdraw: async (body) => withBets(house.withdraw(body)),
     rebuy: async () => house.rebuy(),

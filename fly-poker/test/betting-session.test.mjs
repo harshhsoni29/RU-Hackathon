@@ -165,3 +165,42 @@ test("fitChip drops to the largest chip that still fits", () => {
   assert.equal(fitChip(chips, 2500, 700), 500);
   assert.equal(fitChip(chips, 2500, 50), 2500);
 });
+
+test("a hand set aside keeps its bet in play while other rounds run", async () => {
+  const s = createSession(local(), { players: NAMES });
+  await s.open(10);
+  await s.placeBet(1, 1000);
+  assert.equal(await s.setAside(), null, "an undealt hand has nothing to set aside");
+  await s.lock();
+  const ticket = await s.setAside();
+  assert.equal(ticket.staked, 1000);
+  await s.cancel();
+  await s.open(10);
+  await s.cancel();
+  assert.equal(s.state.balance, 99_000, "cancelling another round leaves the bet alone");
+  await s.restore(ticket);
+  await s.settle([1]);
+  assert.equal(s.state.balance, 110_370);
+  assert.equal(await s.restore(ticket), null, "a ticket works once");
+  assert.equal(s.state.balance, 110_370);
+});
+
+test("a dropped hand loses its bet, and undoing the drop puts the bet back in play", async () => {
+  const storage = memoryStore();
+  const s = createSession(localTransport(createLocalHouse({ storage, npcCount: 0 })), { players: NAMES });
+  const reloaded = () => createLocalHouse({ storage, npcCount: 0 }).balance;
+  await s.open(10);
+  await s.placeBet(1, 1000);
+  await s.lock();
+  const ticket = await s.setAside();
+  await s.drop(ticket);
+  await s.drop(ticket);
+  assert.equal(s.state.balance, 99_000);
+  await s.open(10);
+  await s.placeBet(2, 500);
+  await s.restore(ticket);
+  assert.equal(s.state.balance, 99_000, "the new table's undealt bet comes back");
+  await s.settle([2]);
+  assert.equal(s.state.balance, 99_000);
+  assert.equal(reloaded(), 99_000);
+});

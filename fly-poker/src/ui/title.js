@@ -7,7 +7,9 @@ function colorHex(color) {
   return `#${(color >>> 0).toString(16).padStart(6, '0')}`;
 }
 
-export function mountTitle(onEnter, lineup = [], onGuide) {
+const BLURB = 'Six flies. One table. Bet on the winner.';
+
+export function mountTitle(onEnter, lineup = [], onGuide, onShuffle) {
   const rosterHtml = (flies) => flies.map((fly) => `
     <li>
       <button type="button" data-guide="${fly.id}" aria-haspopup="dialog" aria-label="${fly.name}: open fly guide">
@@ -26,7 +28,7 @@ export function mountTitle(onEnter, lineup = [], onGuide) {
         <span class="title-line" aria-hidden="true">Full</span>
         <span class="title-line" aria-hidden="true">House<span class="title-accent">flies</span></span>
       </h1>
-      <p class="title-blurb">Six flies. One table. Bet on the winner.</p>
+      <p class="title-blurb">${BLURB}</p>
       <ul class="lineup">${rosterHtml(lineup)}${guideAll}</ul>
       <div class="title-actions">
         <button type="button" class="ui-btn ui-btn--primary sh-wedge" data-enter>Play solo</button>
@@ -56,13 +58,15 @@ export function mountTitle(onEnter, lineup = [], onGuide) {
     const pick = event.target.closest('[data-guide]');
     if (pick) onGuide?.(pick.dataset.guide || null, pick);
   });
-  root.querySelector('[data-shuffle]')?.addEventListener('click', () => {
+  root.querySelector('[data-shuffle]')?.addEventListener('click', async () => {
+    await onShuffle?.();
     location.reload();
   });
   return {
     root,
-    /** Back to the title from a solo table. `resume` says that table can be picked up again. */
-    reopen({ lineup: flies, resume }) {
+    /** Back to the title from a solo table. `resume` says that table can be picked up again, `riding` is the bet still on it. */
+    reopen({ lineup: flies, resume, riding = '' }) {
+      root.querySelector('.title-blurb').textContent = riding ? `Your ${riding} bet is still in play. Shuffling gives it up.` : BLURB;
       root.querySelector('.lineup').innerHTML = rosterHtml(flies) + guideAll;
       button.textContent = resume ? 'Keep playing' : 'Play solo';
       root.classList.remove('is-leaving');
