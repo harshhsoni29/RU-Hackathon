@@ -59,6 +59,7 @@ export function mountHud() {
     <aside class="party-hud" data-party-hud hidden></aside>
     <p class="brain-hint sh-slab" data-brain-hint>Pick a fly to open its brain</p>
     <button type="button" class="sound-btn" data-sound aria-label="Sound effects"></button>
+    <button type="button" class="leave-btn" data-leave data-tip="Back to the title screen"><span aria-hidden="true">‹</span> Leave</button>
     <button type="button" class="guide-tab" data-guide-open aria-haspopup="dialog" aria-label="Open fly guide">Flies</button>
     <aside class="log-drawer" data-log-drawer aria-label="Action log">
       <button type="button" class="log-tab" data-log-tab aria-controls="action-log">Log</button>
@@ -249,7 +250,14 @@ export function mountHud() {
     brainHint.hidden = true;
   }
 
-  const handlers = { deal: [], next: [], auto: [], reset: [], select: [] };
+  const handlers = { deal: [], next: [], auto: [], reset: [], select: [], leave: [] };
+  const leaveBtn = root.querySelector('[data-leave]');
+  leaveBtn.addEventListener('click', async () => {
+    hideUndo();
+    setMore(false);
+    leaveBtn.disabled = true;
+    try { await Promise.all(handlers.leave.map((fn) => fn())); } finally { leaveBtn.disabled = false; }
+  });
   deal.addEventListener('click', () => {
     hideBrainHint();
     handlers.deal.forEach((fn) => fn());
@@ -504,5 +512,6 @@ export function mountHud() {
     onAuto(fn) { handlers.auto.push(fn); },
     onReset(fn) { handlers.reset.push(fn); },
     onSelect(fn) { handlers.select.push(fn); },
+    onLeave(fn) { handlers.leave.push(fn); },
   };
 }

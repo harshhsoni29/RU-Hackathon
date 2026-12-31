@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { EMOTE_WORD, labelScale, layoutLabels } from './labels.js';
 
 const CSS_URL = new URL('./labels.css', import.meta.url).href;
-const OBSTACLES = '#hud .top > *, #hud [data-betline] > *, #hud [data-log-tab], #hud [data-party-hud], #hud [data-winner], #hud .brain-hint';
+const OBSTACLES = '#hud .top > *, #hud [data-betline] > *, #hud [data-log-tab], #hud .leave-btn, #hud [data-party-hud], #hud [data-winner], #hud .brain-hint';
 
 function ensureCss(onLoad) {
   let link = document.querySelector('link[data-cast-css]');

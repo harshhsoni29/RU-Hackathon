@@ -216,6 +216,12 @@ button.sound-btn[aria-pressed="false"] { color: var(--ink-2); box-shadow: 3px 3p
   #hud > .sound-btn { top: 84px; width: 40px; height: 40px; padding: 9px; }
 }
 
+/* Way out of a solo table. Party and public play have their own Leave. */
+#hud > .leave-btn { position: absolute; top: 58px; left: 10px; z-index: 2; display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px 0 10px; background: var(--header); color: var(--cream); font: 700 14px/1 var(--font-text); letter-spacing: 0.06em; text-transform: uppercase; pointer-events: auto; transition: translate 260ms var(--spring), background 160ms; }
+.leave-btn span { margin-top: -3px; font-size: 22px; }
+@media (hover: hover) { #hud > .leave-btn:hover:not(:disabled) { translate: -3px 0; background: var(--red); } }
+@media (max-width: 800px) { #hud > .leave-btn { top: 44px; min-height: 36px; padding: 0 12px 0 8px; } }
+
 /* Shared rules from the design checklist. */
 code, pre, samp, .code { font-family: var(--font-code); font-variant-numeric: slashed-zero; }
 ::selection { background: var(--red); color: var(--on-brand); }

@@ -8,13 +8,14 @@ function colorHex(color) {
 }
 
 export function mountTitle(onEnter, lineup = [], onGuide) {
-  const roster = lineup.map((fly) => `
+  const rosterHtml = (flies) => flies.map((fly) => `
     <li>
       <button type="button" data-guide="${fly.id}" aria-haspopup="dialog" aria-label="${fly.name}: open fly guide">
         <i style="background:${colorHex(fly.color)}"></i>
         <strong>${fly.name}</strong>
       </button>
     </li>`).join('');
+  const guideAll = '<li><button type="button" class="lineup-all" data-guide="" aria-haspopup="dialog">Fly guide</button></li>';
 
   const root = document.createElement('section');
   root.id = 'title';
@@ -26,7 +27,7 @@ export function mountTitle(onEnter, lineup = [], onGuide) {
         <span class="title-line" aria-hidden="true">House<span class="title-accent">flies</span></span>
       </h1>
       <p class="title-blurb">Six flies. One table. Bet on the winner.</p>
-      <ul class="lineup">${roster}<li><button type="button" class="lineup-all" data-guide="" aria-haspopup="dialog">Fly guide</button></li></ul>
+      <ul class="lineup">${rosterHtml(lineup)}${guideAll}</ul>
       <div class="title-actions">
         <button type="button" class="ui-btn ui-btn--primary sh-wedge" data-enter>Play solo</button>
         <button type="button" class="ui-btn sh-wedge sh-wedge--ghost" data-shuffle>Shuffle flies</button>
@@ -60,6 +61,14 @@ export function mountTitle(onEnter, lineup = [], onGuide) {
   });
   return {
     root,
+    /** Back to the title from a solo table. `resume` says that table can be picked up again. */
+    reopen({ lineup: flies, resume }) {
+      root.querySelector('.lineup').innerHTML = rosterHtml(flies) + guideAll;
+      button.textContent = resume ? 'Keep playing' : 'Play solo';
+      root.classList.remove('is-leaving');
+      root.hidden = false;
+      button.focus({ preventScroll: true });
+    },
     isOpen() {
       return !root.hidden;
     },

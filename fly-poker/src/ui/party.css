@@ -322,6 +322,7 @@
 .party-on #hud [data-log-drawer],
 .party-on #hud .brain-hint,
 .party-on #hud .brand,
+.party-on #hud .leave-btn,
 html[data-party="betting"] #hud .status,
 html[data-party="betting"] #hud .potline,
 .party-on #bet-view,

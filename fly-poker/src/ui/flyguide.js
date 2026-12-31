@@ -68,10 +68,9 @@ function card(fly, shot, live) {
         <li style="--i:${i}" aria-label="${t.label}: ${t.pips} of 5"><span>${t.label}</span>
           <span class="fg-pips" aria-hidden="true">${[1, 2, 3, 4, 5].map((n) => `<i class="${n <= t.pips ? 'on' : ''}" style="--n:${n}"></i>`).join('')}</span>
         </li>`).join('')}</ul>
-      ${fly.style === 'copycat' ? '<p class="fg-small">Her traits shift with whoever she copies.</p>' : ''}
       <div class="fg-foot">
         ${styleMap(fly)}
-        <p class="fg-small"><b>${fly.styleLabel}</b>${now || live?.note ? `<strong>${esc([now, live.note].filter(Boolean).join(' · '))}</strong>` : live ? 'No hands played yet this match.' : 'Odds are a typical payout in a party match.'}</p>
+        <p class="fg-small"><b>${fly.styleLabel}</b>${now || live?.note ? `<strong>${esc([now, live.note].filter(Boolean).join(' · '))}</strong>` : live ? 'No hands played yet this match.' : 'Odds are a typical payout in a party match.'}${fly.style === 'copycat' ? ' Her traits shift with whoever she copies.' : ''}</p>
       </div>
     </section>`;
 }

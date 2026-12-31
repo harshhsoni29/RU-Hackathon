@@ -213,9 +213,18 @@ try {
     view.controls.autoRotate = false;
     view.controls.reset();
     hud.show();
+    if (paused) {
+      paused = false;
+      const state = getPublicState(table);
+      // A finished session has nothing to go back to, so it starts a new one.
+      seatTable(state.handLive || state.canDeal ? { lineup, table, tally } : freshTable());
+      return;
+    }
     readyNextHand();
     betting.openWindow({ stillWanted: () => !wasLive });
   }, lineup, openGuide);
+  /** The player left a solo table that is still waiting for them. */
+  let paused = false;
   watchPanel(brain);
   view.controls.autoRotate = true;
   view.controls.autoRotateSpeed = 0.6;
@@ -255,10 +264,10 @@ try {
       const seats = (state.lastSettlement?.winners || []).map((w) => seatOf(w.id)).filter(Boolean);
       betting.settle([...new Set(seats)]).then(async () => {
         while (busy) await new Promise((resolve) => setTimeout(resolve, 40));
-        if (!wasLive && !auto) {
+        if (entered && !wasLive && !auto) {
           readyNextHand();
           refresh();
-          betting.openWindow({ holdResult: true, stillWanted: () => !wasLive && !auto });
+          betting.openWindow({ holdResult: true, stillWanted: () => entered && !wasLive && !auto });
         }
       });
     }
@@ -535,6 +544,15 @@ try {
     });
   }
 
+  function freshTable() {
+    const flies = pickLineup(() => Math.random());
+    return {
+      lineup: flies,
+      table: createTable({ seed: liveSeed(), flies, handLimit: SOLO_HANDS, resetStacks: true }),
+      tally: { bets: 0, paid: 0, net: 0 },
+    };
+  }
+
   let resetting = false;
   /** Wait out a move that is still animating, so a press is never ignored. */
   async function settled() {
@@ -548,13 +566,8 @@ try {
     resetting = false;
     if (partyGame?.active) return null;
     const before = { lineup, table, tally };
-    const flies = pickLineup(() => Math.random());
     const bank = betting.balance;
-    await seatTable({
-      lineup: flies,
-      table: createTable({ seed: liveSeed(), flies, handLimit: SOLO_HANDS, resetStacks: true }),
-      tally: { bets: 0, paid: 0, net: 0 },
-    });
+    await seatTable(freshTable());
     return {
       message: betting.balance > bank ? 'New table. Your bet was returned' : 'New table',
       async undo() {
@@ -563,6 +576,31 @@ try {
         if (!partyGame?.active) seatTable(before);
       },
     };
+  });
+
+  /** Back to the title. The table waits as it was; an open bet goes back to the player. */
+  hud.onLeave(async () => {
+    if (!entered || resetting || partyGame?.active) return;
+    resetting = true;
+    stopAuto();
+    await settled();
+    resetting = false;
+    entered = false;
+    paused = true;
+    selectedId = null;
+    if (brain && brainMod?.hideBrain) brainMod.hideBrain(brain);
+    const cancelled = betting.cancel();
+    const topView = document.querySelector('#bet-view.on');
+    topView?.click();
+    hud.setError('');
+    hud.root.hidden = true;
+    hud.root.classList.remove('is-in');
+    view.controls.reset();
+    view.controls.autoRotate = true;
+    const state = getPublicState(table);
+    title.reopen({ lineup, resume: state.handLive || state.canDeal });
+    view.resize();
+    await cancelled;
   });
 
   hud.onSelect(openBrain);
