@@ -6,7 +6,7 @@ import { bindThree } from './textures.js';
 import { SPOTS, TABLE } from './stage.js';
 import { buildTable } from './world/table.js';
 import { mountBackdrop } from './backdrop/index.js';
-import { fitRailPose, padsFromHud } from './world/framing.js';
+import { fitRailPose, padsFromHud, restingBox } from './world/framing.js';
 import { TIERS, createFpsGuard, parseQualityQuery, pickQuality } from './world/quality.js';
 import { applyEnvironment, applyLightRig, createLook } from './world/look.js';
 
@@ -20,15 +20,15 @@ function readHudPads() {
   const header = document.querySelector('#hud .top');
   const dock = document.querySelector('#hud .dock');
   const title = document.querySelector('#title');
-  const headerBox = header?.getBoundingClientRect();
-  const dockBox = dock?.getBoundingClientRect();
+  const headerBox = restingBox(header);
+  const dockBox = restingBox(dock);
   return padsFromHud({
     height: window.innerHeight || 1,
     width: window.innerWidth || 1,
     hudHidden: !hud || hud.hidden || hud.getClientRects().length === 0,
     titleOpen: Boolean(title && !title.hidden),
-    headerBottom: headerBox && headerBox.height > 2 ? headerBox.bottom : null,
-    dockTop: dockBox && dockBox.height > 2 ? dockBox.top : null,
+    headerBottom: headerBox?.bottom ?? null,
+    dockTop: dockBox?.top ?? null,
   });
 }
 
@@ -102,6 +102,16 @@ export function createRailView(canvas) {
     controls.saveState();
   }
 
+  // Resetting the canvas clears it, so only do that when its size or pixel ratio changes.
+  let sized = '';
+  function sizeCanvas(w, h) {
+    const key = `${w}|${h}|${renderer.getPixelRatio()}`;
+    if (key === sized) return;
+    sized = key;
+    renderer.setSize(w, h, false);
+    look?.setSize(w, h);
+  }
+
   function applyQuality(name) {
     if (!TIERS[name]) return;
     tierName = name;
@@ -112,10 +122,7 @@ export function createRailView(canvas) {
     applyLightRig(backdrop.root, tier);
     applyEnvironment(scene, renderer, tier.env);
     look?.setTier(tier);
-    const w = canvas.clientWidth || window.innerWidth;
-    const h = canvas.clientHeight || window.innerHeight;
-    renderer.setSize(w, h, false);
-    look?.setSize(w, h);
+    sizeCanvas(canvas.clientWidth || window.innerWidth, canvas.clientHeight || window.innerHeight);
     canvas.dataset.quality = tierName;
   }
 
@@ -133,8 +140,7 @@ export function createRailView(canvas) {
       camera.far = pose.far;
       camera.updateProjectionMatrix();
     }
-    renderer.setSize(w, h, false);
-    look?.setSize(w, h);
+    sizeCanvas(w, h);
   }
 
   applyQuality(tierName);

@@ -2,7 +2,7 @@
 
 import * as THREE from 'three';
 import { setCastTopView } from './flies.js';
-import { fitTopPose, padsFromHud } from './world/framing.js';
+import { fitTopPose, padsFromHud, restingBox } from './world/framing.js';
 
 function ease(t) {
   return 1 - (1 - t) ** 3;
@@ -12,15 +12,15 @@ function hudPads() {
   const hud = document.getElementById('hud');
   const header = document.querySelector('#hud .top');
   const dock = document.querySelector('#hud .dock');
-  const headerBox = header?.getBoundingClientRect();
-  const dockBox = dock?.getBoundingClientRect();
+  const headerBox = restingBox(header);
+  const dockBox = restingBox(dock);
   return padsFromHud({
     height: window.innerHeight || 1,
     width: window.innerWidth || 1,
     hudHidden: !hud || hud.hidden || hud.getClientRects().length === 0,
     titleOpen: false,
-    headerBottom: headerBox && headerBox.height > 2 ? headerBox.bottom : null,
-    dockTop: dockBox && dockBox.height > 2 ? dockBox.top : null,
+    headerBottom: headerBox?.bottom ?? null,
+    dockTop: dockBox?.top ?? null,
   });
 }
 

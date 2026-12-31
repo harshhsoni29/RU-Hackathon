@@ -1,5 +1,5 @@
 /** The fly guide: one infographic per fly, opened from the title screen or during play. */
-import { GUIDE, guideFor, oddsTier } from './flyguide-data.js';
+import { GUIDE, MAP_SPOTS, guideFor, oddsTier } from './flyguide-data.js';
 import { fillPortraits, portraitShots, warmPortraits } from './flyportrait.js';
 import { sfx } from './sound.js';
 import { badge } from './brain/parts.js';
@@ -34,7 +34,7 @@ function ring(value) {
 
 function styleMap(fly) {
   const dots = GUIDE.map((f) => `<button type="button" class="fg-dot ${f.id === fly.id ? 'is-on' : ''}" data-fly-pick="${f.id}" tabindex="-1"
-    style="--x:${(f.x * 100).toFixed(1)}%;--y:${(f.y * 100).toFixed(1)}%;--c:${f.hex}" title="${f.name}" aria-label="${f.name}"></button>`).join('');
+    style="--x:${MAP_SPOTS[f.id].x.toFixed(3)};--y:${MAP_SPOTS[f.id].y.toFixed(3)};--c:${f.hex}" title="${f.name}" aria-label="${f.name}"></button>`).join('');
   return `<div class="fg-map">
     <span class="fg-axis fg-axis--y">Bolder</span>
     <div class="fg-plot">${dots}</div>

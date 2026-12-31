@@ -1,10 +1,10 @@
 /* Motion layered over styles.css. Transform and opacity only. */
 
 :focus-visible {
-  outline: 2px solid var(--focus) !important;
-  outline-offset: 2px;
+  outline: 1px solid var(--focus) !important;
+  outline-offset: 1px;
 }
-.dock :focus-visible { outline-offset: 3px; }
+:is(input:not([type="range"], [type="checkbox"], [type="radio"]), textarea):focus-visible { outline: none !important; }
 html[data-input="pointer"]:root :is(button, [tabindex], a, summary, [role="button"]):focus,
 html[data-input="pointer"][data-bet]:root :is(.bet-bar, .bet-lock, .bet-slot, .bet-overlay, .bet-wallet) button:focus-visible {
   outline: none !important;

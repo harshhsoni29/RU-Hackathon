@@ -2,7 +2,7 @@
 
 The room around the poker table is a swappable module. The table, flies, cards, chips, and cameras stay put while a new room is built beside the old one.
 
-The default room is the original low-poly den: velvet walls, diamond carpet, wood wainscot, a back bar with bottles and stools, a lounge, a cashier cage, framed art, and sconces. The 3D world keeps that full-color casino look. The Persona 5 black and crimson palette is for the 2D UI only.
+The default room is a low-poly den: a checkered floor, wave-patterned walls, slatted panelling, a back bar with bottles and stools, a cashier cage, and a few loaded props. The room borrows the UI's deep red and near-black, kept dim. The felt stays green and the flies keep their own colours.
 
 ## Files
 
@@ -16,8 +16,10 @@ The default room is the original low-poly den: velvet walls, diamond carpet, woo
 | `src/ui/world/look.js` | Environment map, subtle bloom, light vignette. |
 | `src/ui/backdrop/index.js` | The list of backgrounds and the contract each one follows. |
 | `src/ui/backdrop/den.js` | The current poker den. |
+| `src/ui/backdrop/decor.js` | Lanterns, screens, and seating from CC0 models (`assets/room/decor.glb`), placed per wall and loaded in the background. |
 | `src/ui/backdrop/kit.js` | `box`, `shade`, `stage`, and `mergeStatic`. |
 | `src/ui/textures.js` | Canvas-drawn textures used by the den. |
+| `src/ui/world/motifs.js` | Canvas-drawn felt, wood, and leather for the table. |
 | `src/ui/betview.js` | Top view / Table view toggle and the eased camera move. |
 
 ## Adding a background

@@ -53,4 +53,26 @@ export const GUIDE = FLY_CATALOG.map((fly, i) => {
   };
 });
 
+/** Nudges crowded dots apart on the style map. Sizes are in pixels of the smallest plot. */
+export function spreadDots(points, w = 168, h = 122, gap = 21) {
+  const dots = points.map((p) => ({ id: p.id, x: p.x * w, y: p.y * h }));
+  for (let pass = 0; pass < 200; pass++) {
+    for (let i = 0; i < dots.length; i++) {
+      for (let j = i + 1; j < dots.length; j++) {
+        const a = dots[i], b = dots[j];
+        const dx = b.x - a.x, dy = b.y - a.y;
+        const d = Math.hypot(dx, dy);
+        if (d >= gap) continue;
+        const ux = d ? dx / d : 1, uy = d ? dy / d : 0;
+        const push = (gap - d) / 2 + 0.05;
+        a.x -= ux * push; a.y -= uy * push;
+        b.x += ux * push; b.y += uy * push;
+      }
+    }
+    for (const p of dots) { p.x = Math.max(0, Math.min(w, p.x)); p.y = Math.max(0, Math.min(h, p.y)); }
+  }
+  return Object.fromEntries(dots.map((p) => [p.id, { x: p.x / w, y: p.y / h }]));
+}
+export const MAP_SPOTS = spreadDots(GUIDE);
+
 export const guideFor = (id) => GUIDE.find((f) => f.id === id) || GUIDE[0];

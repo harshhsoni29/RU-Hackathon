@@ -346,6 +346,7 @@ export function initBetting(options = {}) {
     if (!r) return;
     banner.dataset.kind = r.kind;
     bTitle.textContent = r.title;
+    bTitle.style.setProperty('--n', r.title.length);
     bBig.textContent = r.amount;
     bSub.textContent = r.line;
     restartAnim(banner, 'is-in');

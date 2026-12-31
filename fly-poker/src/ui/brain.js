@@ -85,7 +85,7 @@ function decisionTab() {
     h('section', { class: 'fb-choices' }, heading('Chance of each move'), moves),
     h('section', { class: 'fb-path' }, heading('Signal path'), aside, circuitHost));
   const empty = h('div', { class: 'fb-fill' });
-  const el = h('div', { class: 'fb-pane' }, empty, body);
+  const el = h('div', { class: 'fb-pane fb-pane--decision' }, empty, body);
   let g = null;
   let glyph = null;
   let glyphOf = '';
@@ -122,8 +122,9 @@ function decisionTab() {
       title.prepend(glyph);
     }
     text(said, line);
-    title.classList.toggle('is-long', line.length > 11);
-    title.classList.toggle('is-longer', line.length > 18);
+    // Rough width of the line in ems, so any headline shrinks to fit its badge.
+    const ems = [...line].reduce((t, ch) => t + (/[a-z]/i.test(ch) ? 0.74 : /[0-9]/.test(ch) ? 0.62 : 0.34), 1.1);
+    title.style.setProperty('--ems', ems.toFixed(2));
     text(sub, W.why(d, s));
     deal(hole.row, s.hole || [], 2);
     board.el.hidden = !(s.board?.length);

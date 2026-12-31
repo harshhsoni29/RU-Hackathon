@@ -354,7 +354,7 @@ export function mountParty({ title, hud, game, guide }) {
     sideClock();
   }
 
-  /** The sidebar covers the dock, so it keeps the betting clock in view. */
+  /** Keeps the betting clock in view while the sidebar is open. */
   function clockText() {
     const { match } = room;
     const mine = match.players.find((p) => p.id === me);
@@ -550,12 +550,16 @@ export function mountParty({ title, hud, game, guide }) {
       event.target.value = slip.chip;
     }
   });
+  // On wide screens the dock sits beside the sidebar, so betting leaves it open.
+  const wide = window.matchMedia('(min-width: 801px)');
   document.addEventListener('pointerdown', (event) => {
+    if (wide.matches && dock.contains(event.target)) return;
     if (boardOpen && !guide?.isOpen && !event.target.closest?.('.fg') && !side.contains(event.target) && !event.target.closest?.('[data-act="board"]')) closeSide();
   });
   document.addEventListener('keydown', (event) => {
     if (!room?.match || event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.target.matches?.('input, textarea')) return;
+    if (boardOpen && event.key === 'Tab' && dock.contains(event.target)) return;
     if (event.key === 'Escape' && boardOpen) { event.stopPropagation(); closeSide(); }
     else if (event.key === 'Tab' && boardOpen) {
       const stops = [...side.querySelectorAll('button, [tabindex]')].filter((n) => n.tabIndex >= 0);

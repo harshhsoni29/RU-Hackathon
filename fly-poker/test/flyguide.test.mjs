@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { FLY_CATALOG } from "../src/brains/styles.js";
-import { GUIDE, guideFor, oddsTier } from "../src/ui/flyguide-data.js";
+import { GUIDE, MAP_SPOTS, guideFor, oddsTier } from "../src/ui/flyguide-data.js";
 import { PARTY_CONFIG, oddsFor } from "../src/party/rules.js";
 import { guideFacts, sideShell, sideView } from "../src/party/views.js";
 
@@ -29,4 +29,12 @@ test("the sidebar opens the guide with live match facts", () => {
   assert.match(sideView(room, "me", "flies", {}), /data-act="guide" data-pick="vera"/);
   assert.deepEqual(guideFacts(room, "vera"), { odds: odds[0].odds, chance: odds[0].chance, wins: 1, played: 3, note: "New habit" });
   assert.equal(guideFacts(room, "moss"), null);
+});
+
+test("dots on the style map stay apart and inside the plot", () => {
+  const dots = GUIDE.map((f) => MAP_SPOTS[f.id]);
+  dots.forEach((a, i) => {
+    assert.ok(a.x >= 0 && a.x <= 1 && a.y >= 0 && a.y <= 1);
+    for (const b of dots.slice(i + 1)) assert.ok(Math.hypot((a.x - b.x) * 168, (a.y - b.y) * 122) > 20);
+  });
 });

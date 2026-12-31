@@ -70,9 +70,8 @@ html[data-bet] :is(.bet-bar, .bet-lock, .bet-slot, .bet-overlay, .bet-wallet) bu
   cursor: default;
 }
 html[data-bet] :is(.bet-bar, .bet-lock, .bet-slot, .bet-overlay, .bet-wallet) button:focus-visible {
-  outline: 3px solid var(--focus) !important;
-  outline-offset: 3px;
-  box-shadow: 0 0 0 6px var(--red);
+  outline: 1px solid var(--focus) !important;
+  outline-offset: 1px;
   z-index: 3;
 }
 
@@ -143,7 +142,8 @@ html[data-bet] .bet-lock {
   align-items: center;
   gap: 10px;
   width: 100%;
-  margin: 0;
+  /* Room above keeps the tilted timer and Deal button clear of the row over them. */
+  margin: 14px 0 4px;
   padding: 0 2px 2px 0;
   pointer-events: auto;
 }
@@ -231,14 +231,13 @@ html[data-bet] .bet-chips {
 }
 html[data-bet] .bet-amount { display: flex; align-items: center; gap: 8px; flex: 1 1 300px; min-width: 0; max-width: 460px; }
 html[data-bet] .bet-amount-box { display: flex; align-items: center; flex: none; gap: 2px; width: 84px; height: 34px; padding: 0 8px; background: var(--header); box-shadow: inset 0 0 0 1px var(--hairline), inset 0 -3px 0 var(--red); font: 800 15px/1 var(--font-text); cursor: text; }
-html[data-bet] .bet-amount-box:focus-within { outline: 2px solid var(--focus); outline-offset: 1px; }
 html[data-bet] .bet-lock input.bet-amount-in { flex: 1; width: 100%; min-width: 0; height: 100%; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; outline: none !important; color: var(--cream); font: 800 16px/1 var(--font-text); font-variant-numeric: tabular-nums lining-nums; }
 html[data-bet] .bet-lock input.bet-amount-range { flex: 1 1 60px; min-width: 50px; height: 34px; margin: 0 4px; padding: 0; background: none; border: 0; box-shadow: none; appearance: none; -webkit-appearance: none; cursor: pointer; }
 html[data-bet] .bet-amount-range::-webkit-slider-runnable-track { height: 8px; background: linear-gradient(90deg, var(--red-hot) var(--k), var(--hairline) var(--k)); }
 html[data-bet] .bet-amount-range::-moz-range-track { height: 8px; background: linear-gradient(90deg, var(--red-hot) var(--k), var(--hairline) var(--k)); }
 html[data-bet] .bet-amount-range::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 24px; margin-top: -8px; border: 0; background: var(--cream); box-shadow: 3px 3px 0 var(--red); transform: skewX(-10deg); }
 html[data-bet] .bet-amount-range::-moz-range-thumb { width: 16px; height: 24px; border: 0; border-radius: 0; background: var(--cream); box-shadow: 3px 3px 0 var(--red); }
-html[data-bet] .bet-amount-range:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+html[data-bet] .bet-amount-range:focus-visible { outline: 1px solid var(--focus); outline-offset: 1px; }
 html[data-bet] .bet-amount-range:disabled { opacity: 0.45; cursor: default; }
 html[data-bet] .bet-crowd { font: 700 13px/1.1 var(--font-text); color: var(--ink-2); white-space: nowrap; }
 html[data-bet] .bet-slot.has-mine .bet-crowd { color: var(--header); }
@@ -438,9 +437,11 @@ html[data-bet] .bet-banner {
   translate: -50% -50%;
   transform: rotate(-4deg);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   gap: 6px;
-  width: min(440px, calc(100vw - 48px));
+  container-type: inline-size;
+  width: min(460px, calc(100vw - 48px));
   padding: 8px 28px 26px;
   background: none;
   border: 0;
@@ -479,7 +480,8 @@ html[data-bet] .bet-banner-title {
   justify-self: start;
   margin: -28px 0 0 -40px;
   padding: 8px 20px 6px;
-  font: 400 38px/1 var(--font-display);
+  /* Long titles shrink so they stop short of the close button. */
+  font: 400 min(38px, calc((100cqi - 30px) / (var(--n, 12) * 0.7)))/1 var(--font-display);
   letter-spacing: 0.04em;
   text-transform: uppercase;
   white-space: nowrap;
@@ -505,19 +507,21 @@ html[data-bet] .bet-banner-big {
 html[data-bet] .bet-banner-sub { margin: 0; font: italic 800 18px/1.25 var(--font-accent); color: var(--ink); text-wrap: balance; }
 html[data-bet] .bet-banner .bet-rebuy { margin-top: 8px; }
 html[data-bet] .bet-overlay .bet-banner .bet-banner-close {
-  --fill: var(--header);
-  --under: var(--cream);
-  --shape: polygon(10% 0, 100% 10%, 90% 100%, 0 90%);
   position: absolute;
-  top: -12px;
-  right: -8px;
-  width: 36px;
-  min-height: 36px;
+  top: 8px;
+  right: 10px;
+  z-index: 2;
+  letter-spacing: 0;
+  width: 32px;
+  height: 32px;
+  min-height: 0;
   padding: 0;
-  font-size: 22px;
+  font: 600 28px/1 var(--font-text);
   color: var(--cream);
 }
-html[data-bet] .bet-overlay .bet-banner .bet-banner-close:hover:not(:disabled) { --fill: var(--cream); color: var(--header); }
+html[data-bet] .bet-overlay .bet-banner .bet-banner-close::before,
+html[data-bet] .bet-overlay .bet-banner .bet-banner-close::after { content: none; }
+html[data-bet] .bet-overlay .bet-banner .bet-banner-close:hover:not(:disabled) { transform: scale(1.15); }
 
 html[data-bet] .bet-bar .bet-wallet-btn { --fill: var(--header); --under: var(--hairline); min-height: 32px; font-size: 12px; }
 html[data-bet] .bet-wallet {
@@ -587,6 +591,7 @@ html[data-bet] .bet-wallet .bet-wallet-opt:is(:hover, :focus-visible) { --fill: 
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     gap: 6px;
+    margin: 10px 0 2px;
     padding: 0 2px 2px;
   }
   html[data-bet] .bet-timer { grid-area: 1 / 1; width: auto; height: 36px; gap: 5px; padding: 0 16px 0 9px; transform: rotate(-2deg); }
@@ -616,7 +621,7 @@ html[data-bet] .bet-wallet .bet-wallet-opt:is(:hover, :focus-visible) { --fill: 
   html[data-bet] .bet-alert-num { font-size: 28px; }
 
   html[data-bet] .bet-banner { top: max(150px, min(32svh, calc(100svh - var(--bet-floor, 280px) - 120px))); padding: 6px 16px 20px; transform: rotate(-2deg); }
-  html[data-bet] .bet-banner-title { font-size: 28px; margin: -20px 0 0 -18px; padding: 6px 14px 4px; }
+  html[data-bet] .bet-banner-title { font-size: min(28px, calc((100cqi - 44px) / (var(--n, 12) * 0.7))); margin: -20px 0 0 -18px; padding: 6px 14px 4px; }
   html[data-bet] .bet-banner-big { font-size: 48px; }
   html[data-bet] .bet-banner-sub { font-size: 15px; }
 }

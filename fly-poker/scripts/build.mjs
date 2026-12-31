@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 const root = path.dirname(fileURLToPath(new URL('../package.json', import.meta.url)));
 const dist = path.join(root, 'dist');
 
-const KEEP = new Set(['index.html', 'favicon.png', 'preview.jpg']);
+const KEEP = new Set(['index.html', 'favicon.png', 'favicon.svg', 'preview.jpg']);
 const DIRS = ['src', 'assets', 'config'];
 
 function copy(from, to) {

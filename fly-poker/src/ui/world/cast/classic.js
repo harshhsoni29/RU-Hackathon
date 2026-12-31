@@ -31,9 +31,15 @@ function wingTexture() {
   g.quadraticCurveTo(124, 70, 108, 210);
   g.quadraticCurveTo(64, 250, 20, 210);
   g.quadraticCurveTo(4, 70, 64, 8);
-  g.fillStyle = 'rgba(255, 255, 255, 0.55)';
+  const sheen = g.createLinearGradient(0, 8, 0, 230);
+  sheen.addColorStop(0, 'rgba(255, 255, 255, 0.7)');
+  sheen.addColorStop(0.6, 'rgba(235, 245, 255, 0.5)');
+  sheen.addColorStop(1, 'rgba(255, 225, 235, 0.4)');
+  g.fillStyle = sheen;
   g.fill();
-  g.strokeStyle = 'rgba(40, 50, 60, 0.55)';
+  g.strokeStyle = 'rgba(40, 50, 60, 0.6)';
+  g.lineWidth = 3;
+  g.stroke();
   g.lineWidth = 2;
   g.beginPath();
   g.moveTo(64, 16);
@@ -42,6 +48,10 @@ function wingTexture() {
   g.quadraticCurveTo(90, 120, 96, 190);
   g.moveTo(64, 70);
   g.quadraticCurveTo(38, 120, 32, 190);
+  g.moveTo(64, 120);
+  g.lineTo(86, 132);
+  g.moveTo(64, 120);
+  g.lineTo(42, 132);
   g.stroke();
   return makeTexture(c);
 }
@@ -447,7 +457,7 @@ function applyFlyFade(fly, faded) {
 
 function makeChair(color) {
   const group = new THREE.Group();
-  const wood = new THREE.MeshLambertMaterial({ color: 0x4a2c18 });
+  const wood = new THREE.MeshLambertMaterial({ color: 0x2e1a1c });
   const cushionColor = new THREE.Color(color).lerp(new THREE.Color(0x3a2a22), 0.55);
   const cushion = new THREE.MeshLambertMaterial({ color: cushionColor });
   const seat = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.23, 0.08, 12), cushion);
@@ -516,7 +526,7 @@ export function animateFly(r, now, dt, still) {
 export function createBeetleRig(spot) {
   const { group, inner } = holder(spot.x, spot.z, spot.yaw);
   inner.scale.setScalar(SCALE);
-  const wood = new THREE.MeshStandardMaterial({ color: 0x3a2416, roughness: 0.6 });
+  const wood = new THREE.MeshStandardMaterial({ color: 0x2e1a1c, roughness: 0.6 });
   const seatTop = 0.8;
   const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, seatTop - 0.06, 8), wood);
   post.position.y = (seatTop - 0.06) / 2;

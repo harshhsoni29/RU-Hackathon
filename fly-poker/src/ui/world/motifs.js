@@ -1,17 +1,15 @@
-/** Canvas motifs for felt, carpet, panelling, and walls. No external images. */
+/** Canvas textures for the table: felt, lacquered wood, and the padded rail. No external images. */
 
 import * as THREE from 'three';
-import { WORLD } from './palette.js';
+import { suitPath } from './props/cardart.js';
+
+const TAU = Math.PI * 2;
 
 function canvas(w, h) {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
   return c;
-}
-
-function hex(n) {
-  return `#${n.toString(16).padStart(6, '0')}`;
 }
 
 function tex(c, { repeat = false, rx = 1, ry = 1 } = {}) {
@@ -24,114 +22,92 @@ function tex(c, { repeat = false, rx = 1, ry = 1 } = {}) {
   return t;
 }
 
-function noise(g, w, h, amount = 10) {
-  const img = g.getImageData(0, 0, w, h);
-  const d = img.data;
-  for (let i = 0; i < d.length; i += 4) {
-    const n = (Math.random() - 0.5) * amount;
-    d[i] = Math.max(0, Math.min(255, d[i] + n));
-    d[i + 1] = Math.max(0, Math.min(255, d[i + 1] + n));
-    d[i + 2] = Math.max(0, Math.min(255, d[i + 2] + n));
-  }
-  g.putImageData(img, 0, 0);
+function seeded(seed) {
+  let s = seed;
+  return () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
 }
 
+/** Green cloth, lighter in the middle, with a darker border band and a ring of faint suits. */
 export function feltTexture() {
-  const w = 512;
-  const h = 512;
-  const c = canvas(w, h);
+  const S = 1024;
+  const c = canvas(S, S);
   const g = c.getContext('2d');
-  g.fillStyle = '#1a7a42';
-  g.fillRect(0, 0, w, h);
-  for (let i = 0; i < 700; i++) {
-    const x = (i * 47) % w;
-    const y = (i * 91) % h;
-    g.fillStyle = `rgba(0, 0, 0, ${0.018 + (i % 4) * 0.006})`;
-    g.fillRect(x, y, 2, 2);
+  const rnd = seeded(5);
+  const grd = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+  for (let i = 0; i <= 10; i++) {
+    const t = i / 10;
+    const e = t * t * (3 - 2 * t);
+    const mix = (a, b) => Math.round(a + (b - a) * e);
+    grd.addColorStop(t, `rgb(${mix(30, 14)},${mix(128, 88)},${mix(74, 52)})`);
+  }
+  g.fillStyle = grd;
+  g.fillRect(0, 0, S, S);
+  for (let i = 0; i < 14000; i++) {
+    g.fillStyle = rnd() > 0.5 ? 'rgba(255,255,240,0.035)' : 'rgba(0,20,10,0.07)';
+    g.fillRect(rnd() * S, rnd() * S, 2, 2);
+  }
+  g.translate(S / 2, S / 2);
+  g.beginPath();
+  g.arc(0, 0, S * 0.475, 0, TAU);
+  g.lineWidth = S * 0.06;
+  g.strokeStyle = 'rgba(4,40,24,0.35)';
+  g.stroke();
+  g.beginPath();
+  g.arc(0, 0, S * 0.445, 0, TAU);
+  g.lineWidth = 3;
+  g.strokeStyle = 'rgba(240,236,220,0.16)';
+  g.stroke();
+  g.fillStyle = 'rgba(240,236,220,0.1)';
+  const suits = ['s', 'h', 'c', 'd'];
+  for (let i = 0; i < 40; i++) {
+    g.save();
+    g.rotate((i / 40) * TAU);
+    g.translate(0, -S * 0.462);
+    g.scale(0.2, 0.2);
+    suitPath(g, suits[i % 4]);
+    g.fill();
+    g.restore();
   }
   return tex(c);
 }
 
-export function carpetTexture() {
-  const s = 512;
-  const c = canvas(s, s);
-  const g = c.getContext('2d');
-  g.fillStyle = hex(WORLD.carpet);
-  g.fillRect(0, 0, s, s);
-  g.strokeStyle = 'rgba(201, 160, 78, 0.22)';
-  g.lineWidth = 2;
-  for (let y = 0; y < s; y += 64) {
-    for (let x = 0; x < s; x += 64) {
-      g.strokeRect(x + 8, y + 8, 48, 48);
-      g.beginPath();
-      g.moveTo(x + 32, y + 12);
-      g.lineTo(x + 52, y + 32);
-      g.lineTo(x + 32, y + 52);
-      g.lineTo(x + 12, y + 32);
-      g.closePath();
-      g.stroke();
-    }
-  }
-  g.fillStyle = hex(WORLD.carpetDeep);
-  g.globalAlpha = 0.18;
-  g.fillRect(0, 0, s, s);
-  g.globalAlpha = 1;
-  noise(g, s, s, 14);
-  return tex(c, { repeat: true, rx: 10, ry: 8 });
-}
-
-export function panelTexture() {
-  const w = 512;
-  const h = 512;
-  const c = canvas(w, h);
-  const g = c.getContext('2d');
-  g.fillStyle = '#3a2418';
-  g.fillRect(0, 0, w, h);
-  for (let x = 0; x < w; x += 128) {
-    const grd = g.createLinearGradient(x, 0, x + 128, 0);
-    grd.addColorStop(0, '#4a2e1c');
-    grd.addColorStop(0.5, '#6b4328');
-    grd.addColorStop(1, '#4a2e1c');
-    g.fillStyle = grd;
-    g.fillRect(x + 6, 10, 116, h - 20);
-    g.strokeStyle = 'rgba(201, 160, 78, 0.55)';
-    g.lineWidth = 4;
-    g.strokeRect(x + 16, 24, 96, h - 48);
-    g.strokeStyle = 'rgba(20, 12, 8, 0.45)';
-    g.lineWidth = 2;
-    g.strokeRect(x + 22, 30, 84, h - 60);
-  }
-  noise(g, w, h, 10);
-  return tex(c, { repeat: true, rx: 4, ry: 1 });
-}
-
-export function wallTexture() {
-  const w = 256;
-  const h = 256;
-  const c = canvas(w, h);
-  const g = c.getContext('2d');
-  g.fillStyle = hex(WORLD.wall);
-  g.fillRect(0, 0, w, h);
-  g.fillStyle = 'rgba(255, 217, 168, 0.04)';
-  g.fillRect(0, 0, w, h);
-  noise(g, w, h, 8);
-  return tex(c, { repeat: true, rx: 3, ry: 2 });
-}
-
+/** Dark red-brown lacquer with long grain. */
 export function woodTexture() {
   const w = 512;
   const h = 256;
   const c = canvas(w, h);
   const g = c.getContext('2d');
-  g.fillStyle = hex(WORLD.wood);
+  const rnd = seeded(3);
+  g.fillStyle = '#5a2420';
   g.fillRect(0, 0, w, h);
-  for (let y = 0; y < h; y += 3) {
-    g.strokeStyle = `rgba(46, 26, 16, ${0.08 + (y % 9) * 0.01})`;
-    g.beginPath();
-    g.moveTo(0, y);
-    g.bezierCurveTo(w * 0.3, y + 2, w * 0.7, y - 2, w, y);
-    g.stroke();
+  for (let i = 0; i < 50; i++) {
+    const y = rnd() * h;
+    const a = 2 + rnd() * 5;
+    g.strokeStyle = rnd() > 0.3 ? `rgba(24,8,8,${0.12 + rnd() * 0.2})` : `rgba(210,120,100,${0.06 + rnd() * 0.08})`;
+    g.lineWidth = 1 + rnd() * 3;
+    for (const o of [-h, 0, h]) {
+      g.beginPath();
+      for (let x = 0; x <= w; x += 32) g.lineTo(x, y + o + Math.sin((x / w) * TAU * 2 + i) * a);
+      g.stroke();
+    }
   }
-  noise(g, w, h, 8);
-  return tex(c, { repeat: true, rx: 2, ry: 1 });
+  return tex(c, { repeat: true, rx: 4, ry: 1 });
+}
+
+/** Black leather for the rail, with stitched seams. */
+export function leatherTexture() {
+  const c = canvas(128, 128);
+  const g = c.getContext('2d');
+  const rnd = seeded(9);
+  g.fillStyle = '#2a1c1e';
+  g.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 900; i++) {
+    g.fillStyle = rnd() > 0.5 ? 'rgba(255,230,230,0.05)' : 'rgba(0,0,0,0.18)';
+    g.fillRect(rnd() * 128, rnd() * 128, 2, 2);
+  }
+  g.fillStyle = '#120b0c';
+  g.fillRect(0, 0, 4, 128);
+  g.fillStyle = 'rgba(208,20,42,0.7)';
+  for (let y = 2; y < 128; y += 12) { g.fillRect(8, y, 3, 7); g.fillRect(118, y, 3, 7); }
+  return tex(c, { repeat: true, rx: 24, ry: 1 });
 }

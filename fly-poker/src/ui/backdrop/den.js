@@ -1,27 +1,36 @@
-/** Enclosed poker den: carpet, velvet, wood, bar, lounge, cage. See index.js for the contract. */
+/** Enclosed poker den: tiled floor, patterned walls, bar, cage, and loaded decor. See index.js for the contract. */
 
 import * as THREE from 'three';
-import { artTexture, carpetTexture, feltTexture, rulesTexture, velvetTexture, woodTexture } from '../textures.js';
+import { carpetTexture, feltTexture, panelTexture, rugTexture, velvetTexture, woodTexture } from '../textures.js';
 import { box, shade, stage } from './kit.js';
 import { ROOM, TABLE } from '../stage.js';
+import { loadDecor } from './decor.js';
 
 export function createMaterials() {
   const woodMap = woodTexture();
-  const velvetMap = velvetTexture();
-  const carpetMap = carpetTexture();
-  const feltMap = feltTexture();
+  const flat = (color) => new THREE.MeshLambertMaterial({ color });
+  const wall = (look) => new THREE.MeshLambertMaterial({ map: velvetTexture(look), side: THREE.DoubleSide });
+  const wood = new THREE.MeshLambertMaterial({ map: woodMap });
+  const woodDark = new THREE.MeshLambertMaterial({ map: woodMap, color: 0x8a7070 });
+  const leather = flat(0x6a1420);
+  const leatherDark = flat(0x2a1216);
   return {
-    wood: new THREE.MeshLambertMaterial({ map: woodMap, color: 0xffffff }),
-    woodDark: new THREE.MeshLambertMaterial({ map: woodMap, color: 0x6a5038 }),
-    velvet: new THREE.MeshLambertMaterial({ map: velvetMap, color: 0xffffff, side: THREE.DoubleSide }),
-    carpet: new THREE.MeshLambertMaterial({ map: carpetMap, color: 0x6a5056 }),
-    felt: new THREE.MeshLambertMaterial({ map: feltMap, color: 0xffffff }),
-    leather: new THREE.MeshLambertMaterial({ color: 0x3a2218 }),
-    leatherDark: new THREE.MeshLambertMaterial({ color: 0x24140e }),
-    woodMatte: new THREE.MeshLambertMaterial({ map: woodMap, color: 0xffffff }),
-    woodDarkMatte: new THREE.MeshLambertMaterial({ map: woodMap, color: 0x6a5038 }),
-    leatherMatte: new THREE.MeshLambertMaterial({ color: 0x3a2218 }),
-    leatherDarkMatte: new THREE.MeshLambertMaterial({ color: 0x24140e }),
+    wood,
+    woodDark,
+    velvet: wall({ disc: [-5.6, 3.9, 2.3], slash: 4.6 }),
+    velvetSide: wall({ slash: -1.5 }),
+    velvetNear: wall({ disc: [2.1, 3.6, 2.6] }),
+    panel: new THREE.MeshLambertMaterial({ map: panelTexture(10) }),
+    panelSide: new THREE.MeshLambertMaterial({ map: panelTexture(9) }),
+    trim: new THREE.MeshLambertMaterial({ color: 0x6a0e1a, emissive: 0x3a060c, emissiveIntensity: 0.5 }),
+    carpet: new THREE.MeshLambertMaterial({ map: carpetTexture() }),
+    felt: new THREE.MeshLambertMaterial({ map: feltTexture() }),
+    leather,
+    leatherDark,
+    woodMatte: wood,
+    woodDarkMatte: woodDark,
+    leatherMatte: leather,
+    leatherDarkMatte: leatherDark,
     brass: new THREE.MeshStandardMaterial({ color: 0xd4b06a, metalness: 0.72, roughness: 0.34 }),
     bulb: new THREE.MeshStandardMaterial({
       color: 0xfff1d2,
@@ -29,15 +38,15 @@ export function createMaterials() {
       emissiveIntensity: 0.85,
       toneMapped: false,
     }),
-    shade: new THREE.MeshLambertMaterial({ color: 0x2a1a10, side: THREE.DoubleSide }),
-    bottleAmber: new THREE.MeshLambertMaterial({ color: 0xc47a22 }),
-    bottleGreen: new THREE.MeshLambertMaterial({ color: 0x1f6a3a }),
-    rug: new THREE.MeshLambertMaterial({ color: 0x2e1a1e }),
-    chipRed: new THREE.MeshLambertMaterial({ color: 0xc73a3a }),
-    chipBlue: new THREE.MeshLambertMaterial({ color: 0x2a5bd7 }),
-    chipGreen: new THREE.MeshLambertMaterial({ color: 0x1f8a4a }),
-    chipBlack: new THREE.MeshLambertMaterial({ color: 0x1a1a1a }),
-    chipGold: new THREE.MeshLambertMaterial({ color: 0xe6c15a }),
+    shade: new THREE.MeshLambertMaterial({ color: 0x1a1012, side: THREE.DoubleSide }),
+    bottleAmber: flat(0xc47a22),
+    bottleGreen: flat(0x1f6a3a),
+    rug: new THREE.MeshLambertMaterial({ map: rugTexture() }),
+    chipRed: flat(0xc73a3a),
+    chipBlue: flat(0x2a5bd7),
+    chipGreen: flat(0x1f8a4a),
+    chipBlack: flat(0x1a1a1a),
+    chipGold: flat(0xe6c15a),
   };
 }
 
@@ -66,7 +75,7 @@ function addShell(parent, mats) {
   const grd = fg.createRadialGradient(128, 128, 28, 128, 128, 128);
   for (let i = 0; i <= 12; i++) {
     const t = i / 12;
-    grd.addColorStop(t, `rgba(8,3,5,${(0.74 * t * t * (3 - 2 * t)).toFixed(3)})`);
+    grd.addColorStop(t, `rgba(8,3,5,${(0.5 * t * t * (3 - 2 * t)).toFixed(3)})`);
   }
   fg.fillStyle = grd;
   fg.fillRect(0, 0, 256, 256);
@@ -82,7 +91,7 @@ function addShell(parent, mats) {
 
   const ceiling = new THREE.Mesh(
     new THREE.PlaneGeometry(halfW * 2, halfD * 2),
-    new THREE.MeshLambertMaterial({ color: 0x1a120e }),
+    new THREE.MeshLambertMaterial({ color: 0x120c0e }),
   );
   ceiling.rotation.x = Math.PI / 2;
   ceiling.position.y = height;
@@ -92,9 +101,9 @@ function addShell(parent, mats) {
   parent.add(ceiling);
 
   parent.add(wallPlane(halfW * 2, height, mats.velvet, 0, height / 2, -halfD, 0, 'wall-far'));
-  parent.add(wallPlane(halfW * 2, height, mats.velvet, 0, height / 2, halfD, Math.PI, 'wall-near'));
-  parent.add(wallPlane(halfD * 2, height, mats.velvet, -halfW, height / 2, 0, Math.PI / 2, 'wall-left'));
-  parent.add(wallPlane(halfD * 2, height, mats.velvet, halfW, height / 2, 0, -Math.PI / 2, 'wall-right'));
+  parent.add(wallPlane(halfW * 2, height, mats.velvetNear, 0, height / 2, halfD, Math.PI, 'wall-near'));
+  parent.add(wallPlane(halfD * 2, height, mats.velvetSide, -halfW, height / 2, 0, Math.PI / 2, 'wall-left'));
+  parent.add(wallPlane(halfD * 2, height, mats.velvetSide, halfW, height / 2, 0, -Math.PI / 2, 'wall-right'));
 }
 
 function wallGroup(name) {
@@ -112,29 +121,16 @@ function addTrim(parent, mats) {
   const near = wallGroup('wall-near');
   const left = wallGroup('wall-left');
   const right = wallGroup('wall-right');
-  far.add(box(halfW * 2, railY, t, mats.woodDarkMatte, 0, railY / 2, -halfD + t / 2));
-  near.add(box(halfW * 2, railY, t, mats.woodDarkMatte, 0, railY / 2, halfD - t / 2));
-  left.add(box(t, railY, halfD * 2, mats.woodDarkMatte, -halfW + t / 2, railY / 2, 0));
-  right.add(box(t, railY, halfD * 2, mats.woodDarkMatte, halfW - t / 2, railY / 2, 0));
-  far.add(box(halfW * 2, 0.08, 0.1, mats.woodMatte, 0, railY, -halfD + 0.08));
-  near.add(box(halfW * 2, 0.08, 0.1, mats.woodMatte, 0, railY, halfD - 0.08));
-  left.add(box(0.1, 0.08, halfD * 2, mats.woodMatte, -halfW + 0.08, railY, 0));
-  right.add(box(0.1, 0.08, halfD * 2, mats.woodMatte, halfW - 0.08, railY, 0));
+  far.add(box(halfW * 2, railY, t, mats.panel, 0, railY / 2, -halfD + t / 2));
+  near.add(box(halfW * 2, railY, t, mats.panel, 0, railY / 2, halfD - t / 2));
+  left.add(box(t, railY, halfD * 2, mats.panelSide, -halfW + t / 2, railY / 2, 0));
+  right.add(box(t, railY, halfD * 2, mats.panelSide, halfW - t / 2, railY / 2, 0));
+  far.add(box(halfW * 2, 0.08, 0.1, mats.trim, 0, railY, -halfD + 0.08));
+  near.add(box(halfW * 2, 0.08, 0.1, mats.trim, 0, railY, halfD - 0.08));
+  left.add(box(0.1, 0.08, halfD * 2, mats.trim, -halfW + 0.08, railY, 0));
+  right.add(box(0.1, 0.08, halfD * 2, mats.trim, halfW - 0.08, railY, 0));
   far.add(box(halfW * 2, 0.1, 0.16, mats.woodDarkMatte, 0, height - 0.05, -halfD + 0.06));
   parent.add(far, near, left, right);
-}
-
-function addPicture(parent, mats, x, y, z, ry, kind) {
-  const frame = box(0.92, 0.92, 0.05, mats.woodMatte, x, y, z);
-  frame.rotation.y = ry;
-  const art = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.74, 0.74),
-    new THREE.MeshLambertMaterial({ map: kind === 'rules' ? rulesTexture() : artTexture(kind) }),
-  );
-  const normal = new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), ry);
-  art.position.set(x, y, z).addScaledVector(normal, 0.028);
-  art.rotation.y = ry;
-  parent.add(frame, art);
 }
 
 function chipStack(mats, n, x, y, z) {
@@ -214,31 +210,6 @@ function addBar(parent, mats) {
     stool.position.set(x, 0, z + 0.58);
     parent.add(stool);
   }
-}
-
-function addLounge(parent, mats) {
-  const x = -7.4;
-  const z = -7.55;
-  const seatH = 0.28;
-  const seatY = 0.22;
-  parent.add(box(0.1, 0.16, 0.1, mats.woodDarkMatte, x - 0.62, 0.08, z - 0.22));
-  parent.add(box(0.1, 0.16, 0.1, mats.woodDarkMatte, x + 0.62, 0.08, z - 0.22));
-  parent.add(box(0.1, 0.16, 0.1, mats.woodDarkMatte, x - 0.62, 0.08, z + 0.22));
-  parent.add(box(0.1, 0.16, 0.1, mats.woodDarkMatte, x + 0.62, 0.08, z + 0.22));
-  parent.add(box(1.5, seatH, 0.62, mats.leatherMatte, x, seatY, z));
-  parent.add(box(1.5, 0.52, 0.14, mats.leatherDarkMatte, x, 0.54, z - 0.24));
-  parent.add(box(0.14, 0.38, 0.62, mats.leatherDarkMatte, x - 0.68, 0.47, z));
-  parent.add(box(0.14, 0.38, 0.62, mats.leatherDarkMatte, x + 0.68, 0.47, z));
-
-  const tx = x;
-  const tz = z + 0.95;
-  const tableTop = 0.4;
-  parent.add(box(0.72, 0.07, 0.46, mats.woodMatte, tx, tableTop, tz));
-  const legH = tableTop - 0.035;
-  for (const [lx, lz] of [[-0.28, -0.16], [0.28, -0.16], [-0.28, 0.16], [0.28, 0.16]]) {
-    parent.add(box(0.06, legH, 0.06, mats.woodDarkMatte, tx + lx, legH / 2, tz + lz));
-  }
-  parent.add(chipStack(mats, 6, tx, tableTop + 0.035, tz));
 }
 
 function addCage(parent, mats) {
@@ -324,27 +295,8 @@ function addHeroLamp(parent, mats) {
   return { spot, bulb };
 }
 
-function addSconce(parent, mats, x, y, z, ry) {
-  const g = new THREE.Group();
-  g.position.set(x, y, z);
-  g.rotation.y = ry;
-  const plate = shade(new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.1, 0.03), mats.brass));
-  const arm = shade(new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.1, 6), mats.brass));
-  arm.rotation.x = Math.PI / 2;
-  arm.position.z = 0.06;
-  const cup = shade(new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.06, 0.07, 8, 1, true), mats.shade));
-  cup.position.set(0, -0.01, 0.12);
-  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.028, 8, 6), mats.bulb);
-  bulb.position.set(0, -0.01, 0.12);
-  const glow = new THREE.PointLight(0xffd2a0, 0.35, 3.2, 2);
-  glow.position.set(0, -0.01, 0.16);
-  glow.castShadow = false;
-  g.add(plate, arm, cup, bulb, glow);
-  parent.add(g);
-}
-
 function addRug(parent, mats) {
-  const rug = stage(new THREE.Mesh(new THREE.CircleGeometry(1, 32), mats.rug), false);
+  const rug = stage(new THREE.Mesh(new THREE.CircleGeometry(1, 64), mats.rug), false);
   rug.rotation.x = -Math.PI / 2;
   rug.scale.set(7.3, 6.0, 1);
   rug.position.set(TABLE.x, 0.012, TABLE.z);
@@ -356,28 +308,11 @@ function buildRoom(root, mats) {
   addTrim(root, mats);
   const farFit = wallGroup('wall-far');
   const leftFit = wallGroup('wall-left');
-  addBar(farFit, mats);
-  addLounge(farFit, mats);
-  addCage(leftFit, mats);
-  root.add(farFit, leftFit);
-  const far = wallGroup('wall-far');
   const near = wallGroup('wall-near');
-  const left = wallGroup('wall-left');
-  const right = wallGroup('wall-right');
-  addPicture(far, mats, -3.35, 2.12, -ROOM.halfD + 0.06, 0, 'suits');
-  addPicture(far, mats, 3.55, 2.12, -ROOM.halfD + 0.06, 0, 'house');
-  addPicture(right, mats, ROOM.halfW - 0.06, 2.05, 0.4, -Math.PI / 2, 'house');
-  addPicture(right, mats, ROOM.halfW - 0.06, 2.12, -2.5, -Math.PI / 2, 'suits');
-  addPicture(left, mats, -ROOM.halfW + 0.06, 2.05, 2.2, Math.PI / 2, 'rules');
-  addPicture(left, mats, -ROOM.halfW + 0.06, 2.15, -2.4, Math.PI / 2, 'suits');
+  addBar(farFit, mats);
+  addCage(leftFit, mats);
   addDoor(near, mats);
-  addSconce(left, mats, -ROOM.halfW + 0.05, 2.05, -0.4, Math.PI / 2);
-  addSconce(left, mats, -ROOM.halfW + 0.05, 2.05, 4.3, Math.PI / 2);
-  addSconce(right, mats, ROOM.halfW - 0.05, 2.05, 1.6, -Math.PI / 2);
-  addSconce(right, mats, ROOM.halfW - 0.05, 2.05, -4.6, -Math.PI / 2);
-  addSconce(far, mats, -5.4, 2.12, -ROOM.halfD + 0.05, 0);
-  addSconce(far, mats, 5.5, 2.12, -ROOM.halfD + 0.05, 0);
-  root.add(far, near, left, right);
+  root.add(farFit, leftFit, near);
   const lamp = addHeroLamp(root, mats);
   addRug(root, mats);
   return lamp;
@@ -421,9 +356,12 @@ export function build(ctx) {
   root.add(face);
   const mats = createMaterials();
   const lamp = buildRoom(root, mats);
+  // The decor is optional, so a failed download leaves the plain room.
+  const ready = loadDecor(root).then(() => ctx.refresh?.()).catch((error) => console.info('Room decor skipped.', error?.message));
   return {
     mats,
     lamp,
+    ready,
     animated: false,
     tick() {},
   };

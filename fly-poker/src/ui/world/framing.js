@@ -33,6 +33,15 @@ export function padsFromHud({
   return { headerPx, dockPx };
 }
 
+/** Where a HUD bar rests in the layout. Slide-in transforms are ignored, so they never refit the camera. */
+export function restingBox(el) {
+  if (!el || !el.offsetParent) return null;
+  const height = el.offsetHeight;
+  if (height <= 2) return null;
+  const top = el.offsetParent.getBoundingClientRect().top + el.offsetTop;
+  return { top, bottom: top + height, height };
+}
+
 export function railPoints() {
   const pts = [];
   for (const angle of SEAT_ANGLES) {
@@ -106,12 +115,12 @@ function fits(points, eye, target, up, fov, aspect, band, margin) {
   return true;
 }
 
-function searchDistance(makeEye, target, up, fov, aspect, band, points) {
+function searchDistance(makeEye, target, up, fov, aspect, band, points, margin = 0.16) {
   let lo = 5;
   let hi = 48;
   for (let i = 0; i < 20; i++) {
     const mid = (lo + hi) / 2;
-    if (fits(points, makeEye(mid), target, up, fov, aspect, band, 0.16)) hi = mid;
+    if (fits(points, makeEye(mid), target, up, fov, aspect, band, margin)) hi = mid;
     else lo = mid;
   }
   return hi;
@@ -197,7 +206,9 @@ export function fitRailPose({
     if (portrait) return { x: TABLE.x + horiz, y, z: TABLE.z + 0.1 };
     return { x: TABLE.x, y, z: TABLE.z + horiz };
   };
-  const dist = searchDistance(makeEye, target, up, fov, aspect, band, railPoints()) * (portrait ? 1.04 : 1.02);
+  // A tall betting dock gets a little less margin, which keeps the table from shrinking.
+  const slack = Math.min(0.04, Math.max(0, dockPx - 170) / 40 * 0.04);
+  const dist = searchDistance(makeEye, target, up, fov, aspect, band, railPoints(), 0.16 - slack) * (portrait ? 1.04 : 1.02);
   const position = makeEye(dist);
   const shift = ((dockPx - headerPx) / Math.max(1, height)) * Math.tan((fov * Math.PI) / 360) * dist;
   if (portrait) target.x -= shift * 0.2;

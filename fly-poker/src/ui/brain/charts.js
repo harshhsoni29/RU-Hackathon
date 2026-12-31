@@ -30,9 +30,11 @@ export function createCircuit(host, onHover) {
   const redraw = sized(host, (w, ht) => {
     if (!g) return;
     const narrow = w < 560;
-    const left = narrow ? 114 : 138;
-    const right = narrow ? 106 : 130;
-    const top = 44;
+    const slim = w < 400;
+    const left = slim ? 108 : narrow ? 114 : 138;
+    const right = slim ? 88 : narrow ? 106 : 130;
+    const tight = ht < 340;
+    const top = tight ? 28 : 44;
     const inner = ht - top - 8;
     const cols = [12, 10, 10, 8, 5];
     const rowH = inner / 12;
@@ -46,7 +48,7 @@ export function createCircuit(host, onHover) {
       if (narrow && i % 2) return;
       const x = i === 0 ? 8 : i === 4 ? w - 8 : colX(i);
       const anchor = i === 0 ? 'start' : i === 4 ? 'end' : 'middle';
-      svg.append(s('text', { class: 'fb-col', x, y: 20, 'text-anchor': anchor, text: l.name }));
+      svg.append(s('text', { class: 'fb-col', x, y: tight ? 14 : 20, 'text-anchor': anchor, text: l.name }));
     });
     const wires = s('g', { class: 'fb-wires' });
     edgeEls = g.edges.map((e) => {
@@ -68,7 +70,7 @@ export function createCircuit(host, onHover) {
       const chosen = n.layer === 'motor' && n.label === action;
       const el = s('g', { class: `fb-node${chosen ? ' chosen' : ''}${v < 0.02 ? ' off' : ''}` });
       if (n.x === 0) {
-        const bh = Math.min(24, rowH - 4);
+        const bh = Math.min(24, rowH - (tight ? 3 : 4));
         el.setAttribute('tabindex', 0);
         el.setAttribute('aria-label', `${SENSES[n.y]}: ${SENSE_TIPS[n.y]}`);
         el.append(s('path', { class: 'fb-chip', d: slab(0, y - bh / 2, x - 4, bh, 7) }),
@@ -76,13 +78,13 @@ export function createCircuit(host, onHover) {
           s('path', { class: 'fb-dotn', d: diamond(x, y, 4 + v * 3) }),
           s('text', { x: x - 16, y: y + 4.5, 'text-anchor': 'end', text: SENSES[n.y] }));
       } else if (n.x === 4) {
-        const bh = 32;
+        const bh = Math.min(32, inner / 5 - 8);
         const bw = right - 6;
-        const gs = narrow ? 13 : 15;
+        const gs = slim ? 11 : narrow ? 13 : 15;
         if (chosen) el.append(s('path', { class: 'fb-chip-back', d: slab(x + 3, y - bh / 2 + 5, bw, bh, 12) }));
         el.append(s('path', { class: 'fb-chip', d: slab(x - 2, y - bh / 2, bw, bh, 12) }),
-          s('path', { class: 'fb-mglyph', d: MOVE_GLYPH[n.label], transform: `translate(${f(x + 9)},${f(y - gs / 2)}) scale(${gs / 24})` }),
-          s('text', { class: 'fb-mname', x: x + 14 + gs, y: y + 5, text: MOVE[n.label] }));
+          s('path', { class: 'fb-mglyph', d: MOVE_GLYPH[n.label], transform: `translate(${f(x + (slim ? 6 : 9))},${f(y - gs / 2)}) scale(${gs / 24})` }),
+          s('text', { class: 'fb-mname', x: x + (slim ? 10 : 14) + gs, y: y + 5, text: MOVE[n.label] }));
       } else {
         el.append(s('path', { class: 'fb-dotn', d: diamond(x, y, 3.5 + Math.min(1, v * 1.4) * 4) }), s('circle', { cx: x, cy: y, r: 11, class: 'hit' }));
       }

@@ -1,0 +1,9 @@
+Room decor in decor.glb. All models are CC0 1.0 (public domain): https://creativecommons.org/publicdomain/zero/1.0/
+Colours were changed and the models were packed into one file.
+
+Lantern by JMHDE (CC0 1.0) https://poly.pizza/m/ilX8qIYEfL
+Shoji Interior by Quaternius (CC0 1.0) https://poly.pizza/m/JHWjGn5rtL
+Bamboo by Quaternius (CC0 1.0) https://poly.pizza/m/xBPj13w3JQ
+Torii Gate by Quaternius (CC0 1.0) https://poly.pizza/m/7SyXZ62xR5
+
+Bench, planter, sofa, chair, and coffee table from the Furniture Kit by Kenney (CC0 1.0) https://kenney.nl/assets/furniture-kit

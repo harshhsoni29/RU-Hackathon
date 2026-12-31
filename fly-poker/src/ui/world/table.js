@@ -2,7 +2,8 @@
 
 import * as THREE from 'three';
 import { SPOTS, TABLE } from '../stage.js';
-import { feltTexture, woodTexture } from './motifs.js';
+import { feltTexture, leatherTexture, woodTexture } from './motifs.js';
+import { FONT } from './palette.js';
 
 function ovalMesh(rx, rz, material, y, segs = 48) {
   const mesh = new THREE.Mesh(new THREE.CircleGeometry(1, segs), material);
@@ -32,30 +33,30 @@ export function buildTable() {
     color: 0xffffff,
     map: feltTexture(),
   });
-  const leather = new THREE.MeshLambertMaterial({ color: 0x3a2218 });
+  const leather = new THREE.MeshLambertMaterial({ map: leatherTexture() });
   const wood = new THREE.MeshLambertMaterial({
     color: 0xffffff,
     map: woodTexture(),
   });
   const woodDark = new THREE.MeshLambertMaterial({
-    color: 0x6a5038,
+    color: 0x7a6464,
     map: woodTexture(),
   });
 
-  const feltTop = ovalMesh(TABLE.feltRx, TABLE.feltRz, felt, TABLE.top, 48);
+  const feltTop = ovalMesh(TABLE.feltRx, TABLE.feltRz, felt, TABLE.top, 72);
   feltTop.receiveShadow = true;
   feltTop.name = 'felt';
   group.add(feltTop);
 
   const railRx = (TABLE.feltRx + TABLE.apronRx) * 0.5;
   const railRz = (TABLE.feltRz + TABLE.apronRz) * 0.5;
-  const rail = ovalTube(railRx, railRz, 0.16, TABLE.top + 0.04, leather, 40, 8);
+  const rail = ovalTube(railRx, railRz, 0.16, TABLE.top + 0.04, leather, 72, 10);
   rail.castShadow = true;
   rail.receiveShadow = true;
   rail.name = 'rail';
   group.add(rail);
 
-  const body = new THREE.Mesh(new THREE.CylinderGeometry(1, 1.02, 0.2, 40), wood);
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(1, 1.02, 0.2, 64), wood);
   body.scale.set(TABLE.apronRx, 1, TABLE.apronRz);
   body.position.y = TABLE.top - 0.14;
   body.castShadow = true;
@@ -79,14 +80,14 @@ export function buildTable() {
     new THREE.BufferGeometry().setFromPoints(
       curve.getPoints(64).map((p) => new THREE.Vector3(TABLE.x + p.x, TABLE.top + 0.006, TABLE.z + p.y)),
     ),
-    new THREE.LineBasicMaterial({ color: 0xe6d2a2, transparent: true, opacity: 0.45 }),
+    new THREE.LineBasicMaterial({ color: 0xf7f1f1, transparent: true, opacity: 0.4 }),
   );
   line.name = 'bet-line';
   group.add(line);
 
   const pot = new THREE.Mesh(
-    new THREE.RingGeometry(0.48, 0.58, 28),
-    new THREE.MeshBasicMaterial({ color: 0xf0ddb0, transparent: true, opacity: 0.72, side: THREE.DoubleSide }),
+    new THREE.RingGeometry(0.5, 0.58, 48),
+    new THREE.MeshBasicMaterial({ color: 0xf7f1f1, transparent: true, opacity: 0.7, side: THREE.DoubleSide }),
   );
   pot.rotation.x = -Math.PI / 2;
   pot.position.set(SPOTS.pot.x, TABLE.top + 0.005, SPOTS.pot.z);
@@ -114,11 +115,11 @@ function potTexture() {
   c.height = 72;
   const g = c.getContext('2d');
   g.clearRect(0, 0, 192, 72);
-  g.fillStyle = 'rgba(244, 226, 184, 0.92)';
-  g.font = '700 50px "Source Sans 3", sans-serif';
+  g.fillStyle = 'rgba(247, 241, 241, 0.9)';
+  g.font = `400 56px ${FONT.display}`;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  g.fillText('POT', 96, 38);
+  g.fillText('POT', 96, 36, 170);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;

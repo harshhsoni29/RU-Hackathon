@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEALER_ANGLE, SEAT, SEAT_ANGLES, TABLE, ovalPoint } from '../src/ui/stage.js';
-import { fitRailPose, fitTopPose, hudBand, isPortrait, padsFromHud, railPoints } from '../src/ui/world/framing.js';
+import { fitRailPose, fitTopPose, hudBand, isPortrait, padsFromHud, railPoints, restingBox } from '../src/ui/world/framing.js';
 
 test('portrait is taller than wide', () => {
   assert.equal(isPortrait(390, 844), true);
@@ -77,4 +77,12 @@ test('portrait rail pose moves the table up when the dock grows', () => {
   const high = fitRailPose({ width: 390, height: 844, headerPx: 150, dockPx: 390 });
   assert.ok(high.target.y < low.target.y);
   assert.ok(high.dist >= low.dist);
+});
+
+test('hud bars are measured where they rest', () => {
+  const offsetParent = { getBoundingClientRect: () => ({ top: 0 }) };
+  const dock = { offsetParent, offsetTop: 662, offsetHeight: 232, getBoundingClientRect: () => ({ top: 676 }) };
+  assert.deepEqual(restingBox(dock), { top: 662, bottom: 894, height: 232 });
+  assert.equal(restingBox({ offsetParent: null, offsetTop: 0, offsetHeight: 0 }), null);
+  assert.equal(restingBox(null), null);
 });
