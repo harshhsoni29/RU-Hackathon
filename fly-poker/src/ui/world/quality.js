@@ -27,6 +27,16 @@ export const TIERS = {
   },
 };
 
+/** Phones have few pixels to fill, and cards and labels blur at 1.2, so medium draws them sharper there. */
+const PHONE_MEDIUM_RATIO = 1.75;
+
+/** The canvas pixel ratio for a tier. A lower tier never draws more pixels than a higher one on the same screen. */
+export function renderRatio(name, { width = 1440, dpr = 1 } = {}) {
+  const tier = TIERS[name] || TIERS.high;
+  const cap = name === 'medium' && width < 720 ? PHONE_MEDIUM_RATIO : tier.pixelRatio;
+  return Math.min(dpr || 1, cap);
+}
+
 const NAMES = new Set(['high', 'medium', 'low']);
 
 export function parseQualityQuery(search = '') {

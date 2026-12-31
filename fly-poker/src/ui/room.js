@@ -7,7 +7,7 @@ import { SPOTS, TABLE } from './stage.js';
 import { buildTable } from './world/table.js';
 import { mountBackdrop } from './backdrop/index.js';
 import { fitRailPose, padsFromHud, restingBox } from './world/framing.js';
-import { TIERS, createFpsGuard, parseQualityQuery, pickQuality } from './world/quality.js';
+import { TIERS, createFpsGuard, parseQualityQuery, pickQuality, renderRatio } from './world/quality.js';
 import { applyEnvironment, applyLightRig, createLook } from './world/look.js';
 
 export { DEALER_ANGLE, ROOM, SEAT, SEAT_ANGLES, TABLE, ovalPoint } from './stage.js';
@@ -42,12 +42,13 @@ export function createRailView(canvas) {
   });
   let tier = TIERS[tierName];
 
+  const ratio = () => renderRatio(tierName, { width: window.innerWidth, dpr: window.devicePixelRatio || 1 });
   const renderer = new THREE.WebGLRenderer({
     canvas,
     antialias: tier.antialias,
     powerPreference: 'high-performance',
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, tier.pixelRatio));
+  renderer.setPixelRatio(ratio());
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.28;
@@ -116,7 +117,7 @@ export function createRailView(canvas) {
     if (!TIERS[name]) return;
     tierName = name;
     tier = TIERS[name];
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, tier.pixelRatio));
+    renderer.setPixelRatio(ratio());
     renderer.shadowMap.enabled = tier.shadows;
     renderer.shadowMap.needsUpdate = true;
     applyLightRig(backdrop.root, tier);

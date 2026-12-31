@@ -147,7 +147,6 @@ html[data-bet] .bet-lock {
   padding: 0 2px 2px 0;
   pointer-events: auto;
 }
-html[data-bet] .bet-lock.is-busy .bet-chips { opacity: 0.6; }
 html[data-bet="open"] #hud .controls [data-deal] { display: none !important; }
 
 html[data-bet] .bet-timer {

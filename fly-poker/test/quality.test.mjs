@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TIERS, pickQuality, lowerTier, raiseTier, createFpsGuard } from '../src/ui/world/quality.js';
+import { TIERS, pickQuality, lowerTier, raiseTier, renderRatio, createFpsGuard } from '../src/ui/world/quality.js';
 
 test('quality query overrides the device default', () => {
   assert.equal(pickQuality('?quality=low', { width: 1440, dpr: 2 }), 'low');
@@ -106,4 +106,15 @@ test('locked quality ignores fps', () => {
     guard.sample(now, 10, 50);
   }
   assert.equal(guard.tier, 'high');
+});
+
+test('phones draw medium sharper, and dropping a tier on a desktop never adds pixels', () => {
+  const phone = { width: 390, dpr: 3 };
+  assert.equal(renderRatio('medium', phone), 1.75);
+  assert.equal(renderRatio('low', phone), 1);
+  assert.equal(renderRatio('medium', { width: 390, dpr: 1 }), 1);
+  for (const dpr of [1, 1.25, 2, 3]) {
+    const [high, medium, low] = ['high', 'medium', 'low'].map((name) => renderRatio(name, { width: 1440, dpr }));
+    assert.ok(high >= medium && medium >= low);
+  }
 });

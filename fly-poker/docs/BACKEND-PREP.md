@@ -1,5 +1,7 @@
 # Backend prep
 
+> The Python betting API described below has since been removed. Solo betting runs in the browser.
+
 > Party rooms now run on `party-server.mjs` (`/party-api`). The notes below describe the tree as it stood before that server was wired in.
 
 Groundwork for a later optimization pass. No production code was changed for this note. Numbers below come from one isolated run of `node fly-poker/scripts/bench-backend.mjs` on this machine (Node v24.1.0, 2026-12-30). Re-run the script before treating them as a new baseline: later runs on the same laptop moved by roughly 2× when the machine was busy.

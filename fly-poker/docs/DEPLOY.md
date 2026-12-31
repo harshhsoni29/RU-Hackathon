@@ -1,6 +1,6 @@
 # Deploy Full Houseflies
 
-The game is static files plus two Node functions: party rooms and the always-on public table. The Python betting API can live in the same Vercel project only if you use [Vercel Services](https://vercel.com/docs/services). This repo's current `vercel.json` does not do that: it deploys the static game, the party function, and the table function.
+The game is static files plus two Node functions: party rooms and the always-on public table.
 
 ## Why this shape
 
@@ -11,7 +11,6 @@ Checked 30 Dec 2026:
 - [Streaming](https://vercel.com/docs/functions/streaming-functions): SSE works on the Node runtime. Streaming does not extend max duration.
 - [Fluid compute](https://vercel.com/docs/fluid-compute): instances can share a process, but that is not a shared store across instances.
 - Cron on Hobby runs once a day, so the room clock cannot depend on cron.
-- [Python runtime](https://vercel.com/docs/functions/runtimes/python): when Vercel detects a Python framework preset, that application handles all requests and files in `api/` do not become separate functions. Combining Python with a frontend in one project is what [Services](https://vercel.com/docs/services) is for (Beta, all plans).
 
 Party rooms therefore keep a snapshot in Redis. Each request restores `host.js`, ticks due timers, applies the intent, and writes the snapshot back. Clients use SSE, reconnect with a token when the stream hits max duration, and can poll `/party-api/state` if the stream is blocked. Hidden tabs drop the stream and sit back down when the tab is visible again.
 
@@ -30,7 +29,7 @@ Do not skip the Redis step if you want online play on Vercel. Without it the fun
 5. Set `TABLE_SECRET` to a long random string. The public table derives each hand from this secret and the wall clock. Without it the table function refuses `/table-api` on Vercel.
 6. Deploy. Open the site, confirm the party lobby says **Play online from any device**, and join from two browsers. **Watch the table** on the title screen opens the shared public table.
 
-If you import the repo root instead, the root `vercel.json` builds `fly-poker` and serves `fly-poker/dist`. Still set the Redis variables. Do not set the Framework Preset to Python: that would turn the whole deployment into the betting API and the game would not be served.
+If you import the repo root instead, the root `vercel.json` builds `fly-poker` and serves `fly-poker/dist`. Still set the Redis variables.
 
 ## Local
 
@@ -39,7 +38,7 @@ cd fly-poker
 node server.mjs          # http://127.0.0.1:5173/  /party-api/ping  /table-api/now
 ```
 
-`./start.sh` still starts the betting API on port 8000 and this server on 5173.
+`./start.sh` starts this server on port 5173 and opens the game.
 
 Two local processes can share rooms:
 
@@ -54,17 +53,10 @@ Production build, served locally:
 
 ```bash
 cd fly-poker
+npm install   # first time only: esbuild, three.js and anime.js for the bundle
 npm run build
 # dist/ is the static site. Keep using node server.mjs for /party-api.
 ```
-
-## Betting API
-
-The FastAPI app in `backend/` is unchanged. It still needs `SUPABASE_URL` and `SUPABASE_DB_URL`. Default solo play does not call it unless the page has `?api=<url>`.
-
-Deploy it as its own Vercel project with Root Directory `backend`, or on any host that can run `uvicorn main:app`. Set `CORS_ORIGINS` to the game's Vercel URL. See [FastAPI on Vercel](https://vercel.com/docs/frameworks/backend/fastapi).
-
-This repo currently ships two Vercel configs: one for the static game plus party function, and the Python app as a separate service. One Vercel project **can** host both if you adopt [Services](https://vercel.com/docs/services) and route `/api` (or the betting paths) to the Python service and everything else to the game. A Python framework preset on the whole project cannot: Vercel then gives every request to FastAPI, and `api/party.js` is not a separate function.
 
 ## Costs and limits
 
@@ -93,7 +85,7 @@ Redis keys expire after four hours. This repo does not create the Vercel project
 
 ## Not covered by the deploy
 
-Party chips stay in the match. They are not the betting-API bankroll. The Python API still trusts `X-User-Id` and should not be exposed as a public money service without more work.
+Party chips stay in the match. They are separate from the solo bankroll, which lives in the player's browser.
 
 ## Public table
 

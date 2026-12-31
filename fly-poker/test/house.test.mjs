@@ -1,5 +1,5 @@
 /**
- * Pure house math and the in-browser house. Same rules as backend/main.py:
+ * Pure house math and the in-browser house. Rules:
  * integer cents, odds as hundredths, dead-heat split pots, 25% round cap.
  *
  * Run: node --test fly-poker/test/house.test.mjs
@@ -13,11 +13,11 @@ import {
   npcBetTime,
   npcPickSeat,
   payoutFor,
+  priceField,
   priceOdds,
   roundCap,
 } from "../src/betting/house.js";
 import { createLocalHouse } from "../src/betting/local.js";
-import { pickTransport } from "../src/betting/transport.js";
 import { oddsText } from "../src/betting/words.js";
 
 const NAMES = ["Vera", "Buzz", "Nib", "Callie", "Mani", "Soni"];
@@ -239,18 +239,41 @@ test("bankroll survives a reload from the same store", () => {
   assert.equal(b.balance, left);
 });
 
-test("odds history persists so a repeat winner shortens", () => {
-  const storage = memoryStore();
-  const a = house({ storage });
+test("known flies open at odds from their measured win rates", () => {
+  const h = house();
+  h.openRound({ players: NAMES });
+  const odds = h.latest().players.map((p) => p.odds);
+  const at = (name) => odds[NAMES.indexOf(name)];
+  assert.ok(at("Mani") < at("Buzz") && at("Buzz") < at("Vera") && at("Vera") < at("Nib"));
+  assert.ok(odds.reduce((s, o) => s + 1 / o, 0) > 1);
   for (let i = 0; i < 8; i++) {
-    a.openRound({ players: NAMES });
-    a.lock();
-    a.settle([1]);
+    h.lock();
+    h.settle([1]);
+    h.openRound({ players: NAMES });
   }
-  const b = house({ storage });
-  b.openRound({ players: NAMES });
-  const odds = b.latest().players.map((p) => p.odds);
-  assert.ok(odds[0] < odds[1]);
+  assert.deepEqual(h.latest().players.map((p) => p.odds), odds);
+});
+
+test("flies that cannot win are left out of the price", () => {
+  const h = house();
+  h.openRound({ players: NAMES });
+  const all = h.latest().players.map((p) => p.odds);
+  h.openRound({ players: NAMES, live: [true, false, true, true, true, true] });
+  const short = h.latest().players.map((p) => p.odds);
+  assert.equal(short[1], HOUSE.MAX_ODDS / 100);
+  for (const i of [0, 2, 3, 4, 5]) assert.ok(short[i] < all[i]);
+});
+
+test("an unknown lineup still prices from its own history", () => {
+  const h = house();
+  const names = ["Ann", "Bob", "Cy"];
+  h.openRound({ players: names });
+  assert.equal(new Set(h.latest().players.map((p) => p.odds)).size, 1);
+  h.lock();
+  h.settle([2]);
+  h.openRound({ players: names });
+  const odds = h.latest().players.map((p) => p.odds);
+  assert.ok(odds[1] < odds[0]);
 });
 
 test("resetBankroll writes the new amount through", () => {
@@ -260,15 +283,6 @@ test("resetBankroll writes the new amount through", () => {
   assert.equal(a.balance, 50_000);
   const b = house({ storage });
   assert.equal(b.balance, 50_000);
-});
-
-// ---------------------------------------------------------------- transport
-test("local house is the default; ?api= opts into the remote path", () => {
-  assert.equal(pickTransport("").kind, "local");
-  assert.equal(pickTransport("?dev=1").kind, "local");
-  const remote = pickTransport("?api=http://127.0.0.1:8000");
-  assert.equal(remote.kind, "remote");
-  assert.equal(remote.apiBase, "http://127.0.0.1:8000");
 });
 
 // ---------------------------------------------------------------- long sessions and edges
@@ -330,7 +344,8 @@ test("a round settles only once and a split win counts half", () => {
   h.settle([1, 2]);
   assert.throws(() => h.settle([1]), /already/i);
   const odds = h.openRound({ players: NAMES }).players.map((p) => Math.round(p.odds * 100));
-  assert.deepEqual(odds, priceOdds([0.5, 0.5, 0, 0, 0, 0], 1, 500));
+  h.openRound({ players: NAMES });
+  assert.deepEqual(odds, h.latest().players.map((p) => Math.round(p.odds * 100)));
 });
 
 test("resetBankroll drops bets in play so the amount is exact", () => {
@@ -353,4 +368,14 @@ test("the crowd trickles in and is all in at lock", () => {
   assert.ok(mid > 0 && mid < 40);
   assert.equal(crowd(h.lock()), 40);
   assert.equal(h.balance, HOUSE.STARTING_BALANCE);
+});
+
+test("priceField shares the field by rate and table context", () => {
+  const rate = { a: 0.5, b: 0.3, c: 0.2 };
+  const even = priceField(["a", "b", "c"], null, rate, {});
+  assert.ok(even[0] < even[1] && even[1] < even[2]);
+  const hurt = priceField(["a", "b", "c"], null, rate, { b: { a: 0.5 } });
+  assert.ok(hurt[1] > even[1] && hurt[0] < even[0]);
+  const unknown = priceField(["a", "zz", "c"], null, rate, {});
+  assert.ok(unknown.every((o) => o > 100));
 });

@@ -261,6 +261,8 @@ export function createTable(config = {}) {
     chipConstant: startingStack * roster.length,
     button: config.button == null ? -1 : ((config.button - 1 + roster.length) % roster.length),
     handNumber: config.handNumber == null ? 0 : Math.max(0, (config.handNumber | 0) - 1),
+    handLimit: config.handLimit == null ? 0 : Math.max(0, config.handLimit | 0),
+    resetStacks: Boolean(config.resetStacks),
     phase: 'between',
     hand: null,
     flies,
@@ -275,8 +277,23 @@ export function createTable(config = {}) {
   };
 }
 
+/** Every fly starts the next hand with a fresh stack. What they learned stays with them. */
+export function refillStacks(table) {
+  if (table.phase === 'betting') return table;
+  for (const fly of table.flies) fly.stack = table.startingStack;
+  if (table.showcase) table.showcase.sittingOut = table.flies.map(() => false);
+  return table;
+}
+
+const sessionOver = (table) => table.handLimit > 0 && table.handNumber >= table.handLimit;
+
 export function dealHand(table) {
   if (table.phase === 'betting') throw new Error('Hand already in progress');
+  if (sessionOver(table)) {
+    table.message = 'Session over';
+    return table;
+  }
+  if (table.resetStacks) refillStacks(table);
   const solvent = [];
   for (let i = 0; i < table.flies.length; i++) if (table.flies[i].stack > 0) solvent.push(i);
   if (solvent.length < 2) {
@@ -635,6 +652,7 @@ function finishHand(table, result, showdown) {
   };
   table.phase = 'between';
   table.hand = null;
+  if (sessionOver(table)) table.message = 'Session over';
   result.handEnded = true;
   result.winners = winners;
   result.learningApplied = true;
@@ -682,8 +700,9 @@ export function getPublicState(table) {
     spectator: true,
     spectatorNote: 'All hole cards are visible (spectator view).',
     handNumber: table.handNumber,
+    handLimit: table.handLimit || 0,
     handLive: table.phase === 'betting',
-    canDeal: table.phase === 'between' && solvent >= 2,
+    canDeal: table.phase === 'between' && solvent >= 2 && !sessionOver(table),
     street: hand ? hand.street : show ? show.street : null,
     board: toCards(hand ? hand.board : show ? show.board : []),
     pot: hand ? potOf(hand) : 0,

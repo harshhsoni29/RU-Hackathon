@@ -47,11 +47,6 @@ export function isOut(row, handLive) {
   return !(Number(row.stack) > 0) && !(handLive && row.allIn);
 }
 
-/** Folded, sitting out, or busted flies fade on the felt. */
-export function flyMeshFaded(row, handLive) {
-  return isOut(row, handLive);
-}
-
 /** Bust beats a win, a win beats the action. */
 export function reactionFor(id, row, winners, state, forced = '') {
   const allIn = Boolean(row?.allIn && state?.handLive);

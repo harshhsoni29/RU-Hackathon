@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import test from "node:test";
 import { TABLE_EPOCH_MS, TABLE_LINEUP, TABLE_PACE, cycleMs, handPlan, publicSeed, slotAt } from "../src/house/schedule.js";
-import { dealHand, hashTable, step } from "../src/contract.js";
+import { createTable, dealHand, getPublicState, hashTable, refillStacks, step } from "../src/contract.js";
 import { matchTable, prepareRound, runMatchRound } from "../src/party/engine.js";
 import { createTableServer } from "../table-server.mjs";
 
@@ -148,4 +148,24 @@ test("visit wallet reports the real payout and settles bets left behind", async 
   await visit.pull({ fresh: true });
   assert.equal(visit.pendingRound(), 0);
   assert.equal((await visit.snapshot()).balance, results[0].balance);
+});
+
+test("a solo sit ends after its last hand and stacks refill between hands", () => {
+  const table = createTable({ seed: 5, handLimit: 3, resetStacks: true });
+  for (let hand = 1; hand <= 3; hand++) {
+    dealHand(table);
+    assert.equal(table.flies.reduce((sum, fly) => sum + fly.stack, 0), 5985, "blinds come out of fresh stacks");
+    let guard = 0;
+    while (table.phase === "betting" && guard++ < 300) step(table);
+    assert.equal(table.handNumber, hand);
+  }
+  const state = getPublicState(table);
+  assert.equal(state.canDeal, false);
+  assert.equal(state.handLimit, 3);
+  dealHand(table);
+  assert.equal(table.handNumber, 3);
+  assert.equal(table.message, "Session over");
+  refillStacks(table);
+  assert.ok(table.flies.every((fly) => fly.stack === 1000));
+  assert.equal(getPublicState(createTable({ seed: 5 })).handLimit, 0);
 });

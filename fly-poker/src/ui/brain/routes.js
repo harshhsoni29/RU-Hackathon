@@ -4,7 +4,6 @@
  * Pure data: no DOM, no three.js.
  */
 
-export const LAYER_KEYS = ['sensory', 'kenyon', 'central', 'descending', 'motor'];
 export const MAX_ROUTES = 7;
 const MIN_ROUTES = 4;
 

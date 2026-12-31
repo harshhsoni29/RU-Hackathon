@@ -20,8 +20,6 @@ const rad = (d) => (d * Math.PI) / 180;
 /** Dealer at the left end (180°). Six seats spread around the oval; the near rail stays open for the camera. */
 export const DEALER_ANGLE = Math.PI;
 export const SEAT_ANGLES = Object.freeze([225, 270, 315, 0, 45, 135].map(rad));
-/** @deprecated Prefer SEAT_ANGLES + lineup order. Kept for older call sites. */
-export const SEATS = SEAT_ANGLES.map((angle, index) => ({ index, angle }));
 
 export function ovalPoint(angle, rx, rz, origin = TABLE) {
   return {

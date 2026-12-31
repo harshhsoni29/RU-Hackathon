@@ -84,12 +84,6 @@ function closeStudio() {
   studio = null;
 }
 
-export function renderPortraits(flies) {
-  flies.forEach(shoot);
-  closeStudio();
-  return shots;
-}
-
 export function portraitShots() {
   return shots;
 }

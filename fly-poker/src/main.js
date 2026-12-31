@@ -5,8 +5,10 @@ import {
   getFlyInspection,
   getPublicState,
   pickLineup,
+  refillStacks,
   step,
 } from './contract.js';
+
 import { mountParty } from './party/index.js';
 import { createPartyGame } from './party/bridge.js';
 import { castLabelAt, placeCast, setCastHover, setFlyEmote } from './ui/flies.js';
@@ -23,6 +25,10 @@ import { createBettingClient } from './betting/client.js';
 import { mountHouse } from './house/client.js';
 import { morphBusy, mountUx } from './ui/ux.js';
 import { mountType } from './ui/type/index.js';
+import { sessionRecap } from './ui/hud-model.js';
+
+/** Solo sessions last this many hands, with fresh stacks each hand. */
+const SOLO_HANDS = 12;
 
 const boot = document.getElementById('boot');
 const canvas = document.getElementById('view');
@@ -35,9 +41,9 @@ function fail(error) {
   else boot.textContent = error?.message || String(error);
 }
 
-async function loadOptional(path) {
+async function loadOptional(path, load) {
   try {
-    return await import(path);
+    return await load();
   } catch (error) {
     console.warn(`Optional module ${path} is not available.`, error);
     return null;
@@ -77,9 +83,9 @@ function liveSeed() {
 try {
   await refreshStalePage();
   const [dealMod, chipMod, brainMod] = await Promise.all([
-    loadOptional('./ui/deal.js'),
-    loadOptional('./ui/chips.js'),
-    loadOptional('./ui/brain.js'),
+    loadOptional('./ui/deal.js', () => import('./ui/deal.js')),
+    loadOptional('./ui/chips.js', () => import('./ui/chips.js')),
+    loadOptional('./ui/brain.js', () => import('./ui/brain.js')),
   ]);
 
   await Promise.all([fontsReady, mountType()]);
@@ -164,7 +170,7 @@ try {
     const state = refresh();
     runDealAnimation(state);
   }
-  const soloTransport = createBettingClient({ search: location.search });
+  const soloTransport = createBettingClient();
   const gate = { solo: soloTransport, current: soloTransport };
   const bettingTransport = {
     get kind() { return gate.current.kind; },
@@ -207,15 +213,30 @@ try {
     view.controls.autoRotate = false;
     view.controls.reset();
     hud.show();
+    readyNextHand();
     betting.openWindow({ stillWanted: () => !wasLive });
   }, lineup, openGuide);
   watchPanel(brain);
   view.controls.autoRotate = true;
   view.controls.autoRotateSpeed = 0.6;
 
-  let table = createTable({ seed: liveSeed(), flies: lineup });
+  let table = createTable({ seed: liveSeed(), flies: lineup, handLimit: SOLO_HANDS, resetStacks: true });
+  /** Fresh stacks for the next hand, and odds priced only on flies who can win it. */
+  function readyNextHand() {
+    if (partyGame?.active || table.phase === 'betting' || !getPublicState(table).canDeal) return;
+    refillStacks(table);
+    betting.setLive(table.flies.map((fly) => fly.stack > 0));
+  }
   let entered = false;
   let partyGame = null;
+  /** The player's bets this session, shown when it ends. */
+  let tally = { bets: 0, paid: 0, net: 0 };
+  hud.setRecap(sessionRecap(tally));
+  betting.onSettle(({ staked, returned }) => {
+    if (!staked || partyGame?.active) return;
+    tally = { bets: tally.bets + 1, paid: tally.paid + (returned > 0 ? 1 : 0), net: tally.net + returned - staked };
+    hud.setRecap(sessionRecap(tally));
+  });
   let auto = false;
   let busy = false;
   let timer = 0;
@@ -234,7 +255,11 @@ try {
       const seats = (state.lastSettlement?.winners || []).map((w) => seatOf(w.id)).filter(Boolean);
       betting.settle([...new Set(seats)]).then(async () => {
         while (busy) await new Promise((resolve) => setTimeout(resolve, 40));
-        if (!wasLive && !auto) betting.openWindow({ holdResult: true, stillWanted: () => !wasLive && !auto });
+        if (!wasLive && !auto) {
+          readyNextHand();
+          refresh();
+          betting.openWindow({ holdResult: true, stillWanted: () => !wasLive && !auto });
+        }
       });
     }
     wasLive = state.handLive;
@@ -358,8 +383,12 @@ try {
     const wantsToBet = betting.online && await betting.offer();
     if (!auto) return false;
     if (wantsToBet) {
+      readyNextHand();
+      refresh();
       await betting.openWindow({ stillWanted: () => auto });
     } else {
+      readyNextHand();
+      refresh();
       await betting.ensureOpen();
       await betting.rebet();
     }
@@ -480,13 +509,15 @@ try {
     syncSeatDeps();
     seatOf = (flyId) => lineup.findIndex((fly) => fly.id === flyId) + 1;
     betting.setPlayers(lineup.map((fly) => fly.name));
-    table = createTable({ seed: liveSeed(), flies: lineup });
+    table = createTable({ seed: liveSeed(), flies: lineup, handLimit: SOLO_HANDS, resetStacks: true });
+    tally = { bets: 0, paid: 0, net: 0 };
+    hud.setRecap(sessionRecap(tally));
     anteClear = false;
     winners.clear();
     wasLive = false;
     betDeadline = 0;
     betting.forget();
-    betting.cancel().then(() => betting.openWindow({ stillWanted: () => !wasLive }));
+    betting.cancel().then(() => { readyNextHand(); betting.openWindow({ stillWanted: () => !wasLive }); });
     selectedId = null;
     if (brain && brainMod?.hideBrain) brainMod.hideBrain(brain);
     refresh();
@@ -503,7 +534,7 @@ try {
       return;
     }
     if (!entered || partyGame?.active || event.target.closest('input, textarea, select')) return;
-    if (event.key === 'd' || event.key === 'D') hud.root.querySelector('[data-deal]')?.click();
+    if (event.key === 'd' || event.key === 'D') hud.root.querySelector('[data-new-table]:not([hidden]), [data-deal]:not([hidden])')?.click();
     if (event.key === 'n' || event.key === 'N') hud.root.querySelector('[data-next]')?.click();
     if (event.key === 'a' || event.key === 'A') hud.root.querySelector('[data-auto]')?.click();
   });

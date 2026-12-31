@@ -1,7 +1,5 @@
 /** Canvas textures drawn at runtime. No external image files. */
 
-import { ART_H, ART_W, drawBack, drawFace } from './world/props/cardart.js';
-
 function canvas(w, h) {
   const c = document.createElement('canvas');
   c.width = w;
@@ -10,7 +8,6 @@ function canvas(w, h) {
 }
 
 let THREE_NS = null;
-const cache = new Map();
 
 export function bindThree(THREE) {
   THREE_NS = THREE;
@@ -24,27 +21,6 @@ function makeTexture(c, repeatX = 1, repeatY = 1) {
   tex.repeat.set(repeatX, repeatY);
   tex.anisotropy = 4;
   return tex;
-}
-
-function make(key, draw) {
-  if (cache.has(key)) return cache.get(key);
-  const c = document.createElement('canvas');
-  c.width = ART_W;
-  c.height = ART_H;
-  draw(c.getContext('2d'));
-  const tex = new THREE_NS.CanvasTexture(c);
-  tex.colorSpace = THREE_NS.SRGBColorSpace;
-  tex.anisotropy = 8;
-  cache.set(key, tex);
-  return tex;
-}
-
-export function cardTexture(rank, suit) {
-  return make(`${rank}${suit}`, (g) => drawFace(g, rank, suit));
-}
-
-export function cardBackTexture() {
-  return make('back', drawBack);
 }
 
 /* Room surfaces. Flat, graphic shapes in the same deep red and near-black as the UI, kept dim so the table leads. */

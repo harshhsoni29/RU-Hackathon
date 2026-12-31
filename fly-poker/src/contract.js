@@ -26,6 +26,7 @@ export {
   createTable,
   dealHand,
   step,
+  refillStacks,
   getPublicState,
   getFlyInspection,
   snapshotTable,

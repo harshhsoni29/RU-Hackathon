@@ -1,11 +1,11 @@
-/** Pure fixed-odds house math. Integer cents and odds-as-hundredths, matching backend/main.py. */
+/** Pure fixed-odds house math. Integer cents and odds-as-hundredths. */
 
 export const HOUSE = {
   ODDS_PRIOR: 3,
   ODDS_HISTORY: 200,
   MIN_BET: 100,
   MAX_BET: 25_000,
-  MAX_ODDS: 800,
+  MAX_ODDS: 4000,
   MAX_EXPOSURE_BPS: 2500,
   MARGIN_BPS: 500,
   STARTING_BALANCE: 100_000,
@@ -39,6 +39,30 @@ export function priceOdds(wins, hands, marginBps = HOUSE.MARGIN_BPS, maxOdds = H
   return wins.map((w) => {
     const p = (w + HOUSE.ODDS_PRIOR) / (hands + HOUSE.ODDS_PRIOR * n);
     const raw = Math.trunc((10_000 / (p * (10_000 + marginBps))) * 100);
+    return Math.max(101, Math.min(maxOdds, raw));
+  });
+}
+
+/**
+ * Decimal odds x100 for the flies at a table, from measured win rates adjusted for who else is seated.
+ * `ids` and `live` are per seat; a seat that cannot win is priced at the cap and left out of the field.
+ * Unknown flies fall back to an even share.
+ */
+export function priceField(ids, live, rate, context, marginBps = HOUSE.MARGIN_BPS, maxOdds = HOUSE.MAX_ODDS) {
+  const even = 1 / Math.max(1, ids.length);
+  const field = ids.map((id, i) => (live && live[i] === false ? null : id || `#${i}`));
+  const weights = field.map((id) => {
+    if (id == null) return 0;
+    let w = rate[id] ?? even;
+    for (const other of field) {
+      if (other != null && other !== id) w *= context[id]?.[other] ?? 1;
+    }
+    return w;
+  });
+  const sum = weights.reduce((s, v) => s + v, 0) || 1;
+  return weights.map((w) => {
+    if (!(w > 0)) return maxOdds;
+    const raw = Math.trunc((10_000 / ((w / sum) * (10_000 + marginBps))) * 100);
     return Math.max(101, Math.min(maxOdds, raw));
   });
 }
@@ -88,9 +112,3 @@ export function npcBetTime(window, random = Math.random) {
   return Math.max(0.3, window * random() ** 0.8 * 0.9);
 }
 
-export function poolTotals(bets, seatCount) {
-  const totals = {};
-  for (let s = 1; s <= seatCount; s++) totals[s] = 0;
-  for (const b of bets) totals[b.seat] = (totals[b.seat] || 0) + b.amount;
-  return totals;
-}

@@ -26,6 +26,7 @@ export function createSession(transport, { players = [], budgetMs = 1500, now = 
     online: local,
     error: "",
     players: players.slice(),
+    live: null,
   };
   const settleFns = [];
   const changeFns = [];
@@ -39,6 +40,11 @@ export function createSession(transport, { players = [], budgetMs = 1500, now = 
     changeFns.forEach((fn) => fn(state));
     onChange?.(state);
   };
+
+  /** Seats that can still win, so the price leaves out anyone who is out. */
+  function withLive(body) {
+    return state.live && state.live.length === state.players.length ? { ...body, live: state.live.slice() } : body;
+  }
 
   /** Remote engine calls run one after another so lock never overtakes open. */
   function enqueue(fn) {
@@ -114,7 +120,7 @@ export function createSession(transport, { players = [], budgetMs = 1500, now = 
   async function openRound(seconds) {
     const r = await transport.latest();
     if (r && (r.status === "open" || r.status === "locked")) await transport.cancel(r.id);
-    const opened = await transport.openRound({ players: state.players, window_seconds: seconds });
+    const opened = await transport.openRound(withLive({ players: state.players, window_seconds: seconds }));
     await refresh(opened?.id);
     return opened;
   }
@@ -130,7 +136,8 @@ export function createSession(transport, { players = [], budgetMs = 1500, now = 
       return () => { const i = settleFns.indexOf(fn); if (i >= 0) settleFns.splice(i, 1); };
     },
     onChange: (fn) => changeFns.push(fn),
-    setPlayers(names) { state.players = names.slice(); },
+    setPlayers(names) { state.players = names.slice(); state.live = null; },
+    setLive(flags) { state.live = Array.isArray(flags) ? flags.map(Boolean) : null; },
     forget() { state.lastBets = []; },
 
     /** Open a fresh round. Resolves false when the deadline passed first. */

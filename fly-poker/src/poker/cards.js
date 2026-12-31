@@ -15,10 +15,6 @@ export function suitIndex(id) {
   return id & 3;
 }
 
-export function rankValue(id) {
-  return (id >> 2) + 2;
-}
-
 export function makeDeck() {
   const deck = new Array(52);
   for (let i = 0; i < 52; i++) deck[i] = i;

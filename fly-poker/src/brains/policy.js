@@ -142,8 +142,11 @@ function applyStyle(ctx, logits, notes) {
       logits.fold += (params.foldToPressure - 0.25) * 0.45;
       notes.push('Facing an open inside the calling range');
     } else {
-      logits.fold += 3.4;
-      notes.push('Facing an open outside the calling range');
+      // Hands just outside the range still call now and then. Only the hand's rank counts, not suits or connectors.
+      const near = ctx.handPercentile <= params.vpip * (params.aggression < 1.2 ? 0.9 : 0.65) + 0.08 + params.bluff * 0.1;
+      logits.fold += near ? 1.2 + params.foldToPressure : 3.4;
+      if (near) logits.call += 1.1;
+      notes.push(near ? 'Facing an open just outside the calling range' : 'Facing an open outside the calling range');
     }
     return;
   }

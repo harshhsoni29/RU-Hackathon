@@ -3,7 +3,7 @@
 import { sfx } from './sound.js';
 import { bindFling, bindRubber, setOdometer, staggerIn } from './ux.js';
 import {
-  DEFAULT_SPEED, SPEEDS, keepBetline, nextSpeed, primaryAction, seatStatus, sharedTableWords, streetLabel, winnerSummary,
+  DEFAULT_SPEED, SPEEDS, keepBetline, nextSpeed, primaryAction, seatStatus, sessionOver, sharedTableWords, streetLabel, winnerSummary,
 } from './hud-model.js';
 
 const HINT_KEY = 'fly-howto-v2';
@@ -106,6 +106,7 @@ export function mountHud() {
         <div class="controls">
           <button type="button" class="ui-btn ui-btn--primary sh-wedge hud-primary" data-deal>Deal</button>
           <button type="button" class="ui-btn ui-btn--primary sh-wedge hud-primary" data-next hidden>Next move</button>
+          <button type="button" class="ui-btn ui-btn--primary sh-wedge hud-primary" data-new-table hidden>New table</button>
           <button type="button" class="ui-btn sh-slab hud-auto" data-auto aria-pressed="false">Play</button>
           <button type="button" class="ui-btn sh-slab hud-speed" data-speed-cycle aria-label="Speed">1×</button>
           <input type="range" min="1" max="19" value="15" data-speed hidden />
@@ -135,6 +136,7 @@ export function mountHud() {
   const error = root.querySelector('[data-error]');
   const deal = root.querySelector('[data-deal]');
   const next = root.querySelector('[data-next]');
+  const newTable = root.querySelector('[data-new-table]');
   const auto = root.querySelector('[data-auto]');
   const reset = root.querySelector('[data-reset]');
   const speed = root.querySelector('[data-speed]');
@@ -238,6 +240,7 @@ export function mountHud() {
     hideBrainHint();
     handlers.next.forEach((fn) => fn());
   });
+  newTable.addEventListener('click', () => handlers.reset.forEach((fn) => fn()));
   auto.addEventListener('click', () => handlers.auto.forEach((fn) => fn()));
   reset.addEventListener('click', () => {
     setMore(false);
@@ -322,6 +325,7 @@ export function mountHud() {
 
   let shared = false;
   let lastRender = null;
+  let recap = '';
   function render(state, opts = {}) {
     const { busy = false, selectedId = null } = opts;
     lastRender = [state, opts];
@@ -331,7 +335,10 @@ export function mountHud() {
     const actor = state?.seats?.find((seat) => seat.isActor);
     sub.textContent = actor ? `${actor.name} to act` : (state?.message || (live ? 'Hand in play' : 'Deal when you are ready'));
     setOdometer(pot, String(state?.pot ?? 0));
-    note.textContent = state?.handNumber ? `Hand ${state.handNumber}` : '';
+    note.textContent = state?.handNumber ? (state.handLimit ? `${state.handNumber} of ${state.handLimit}` : `Hand ${state.handNumber}`) : '';
+    const over = !shared && sessionOver(state);
+    root.toggleAttribute('data-session-over', over);
+    if (over && recap) sub.textContent = recap;
     if (shared) {
       const words = sharedTableWords(state);
       street.textContent = words.street;
@@ -342,6 +349,9 @@ export function mountHud() {
     next.disabled = busy || !live;
     deal.hidden = action.kind !== 'deal';
     next.hidden = action.kind !== 'next';
+    newTable.hidden = !over;
+    newTable.disabled = busy;
+    auto.disabled = over;
     if (action.kind === 'deal') deal.textContent = action.label;
     boardRow.innerHTML = (state?.board || []).map(cardChip).join('');
     paintLog(state);
@@ -459,6 +469,11 @@ export function mountHud() {
       root.classList.add('is-in');
     },
     dealButton: deal,
+    /** The player's result, shown in the header once the session is over. */
+    setRecap(text) {
+      recap = text;
+      if (lastRender) render(...lastRender);
+    },
     onDeal(fn) { handlers.deal.push(fn); },
     onNext(fn) { handlers.next.push(fn); },
     onAuto(fn) { handlers.auto.push(fn); },

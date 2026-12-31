@@ -212,6 +212,7 @@ button:disabled {
 
 #hud [data-deal][hidden],
 #hud [data-next][hidden],
+#hud [data-new-table][hidden],
 #hud .hud-more[hidden],
 #hud .howto[hidden],
 #hud .help-pop[hidden],

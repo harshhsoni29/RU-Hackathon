@@ -1,5 +1,5 @@
 // Betting UI in the main HUD. The house runs in the browser by default (src/betting/);
-// ?api=<url> opts into the remote API and ?dev=1 shows test controls.
+// ?dev=1 shows test controls.
 //
 //   const betting = initBetting({ playerNames, onDeal });
 //   betting.balance                  cents
@@ -51,8 +51,7 @@ function restartAnim(node, cls) {
 export function initBetting(options = {}) {
   const cfg = { ...DEFAULTS, ...options };
   const root = document.documentElement;
-  const transport = cfg.transport || createBettingClient({ search: location.search });
-  const remote = transport.kind !== 'local';
+  const transport = cfg.transport || createBettingClient();
   const session = createSession(transport, { players: cfg.playerNames, onChange: () => changed() });
   const S = session.state;
 
@@ -60,7 +59,7 @@ export function initBetting(options = {}) {
     enabled: true, rebuy: true, chip: CHIPS[1], phase: 'hidden',
     left: 0, total: 0, tick: 0, lastTick: 0, promise: null, resolve: null,
     offerResolve: null, offerTimer: 0, offered: false,
-    roundId: null, gen: 0, holding: null, result: null, resultTimer: 0, note: '', noteTimer: 0, busy: false,
+    roundId: null, gen: 0, holding: null, result: null, resultTimer: 0, note: '', noteTimer: 0,
   };
   const listeners = new Set();
 
@@ -265,7 +264,7 @@ export function initBetting(options = {}) {
   const staked = () => activeBets().reduce((s, b) => s + b.amount, 0);
   const nameOf = (seat) => S.round?.players?.[seat - 1]?.name || S.players[seat - 1] || '';
   const isOpen = () => ui.enabled && S.online && S.round?.status === 'open';
-  const isBroke = () => S.online && S.balance < HOUSE.MIN_BET && !activeBets().length && (!remote || !!S.round || ui.synced);
+  const isBroke = () => S.online && S.balance < HOUSE.MIN_BET && !activeBets().length;
   const room = () => { const t = staked(); return Math.max(0, Math.min(S.balance, roundCap(S.balance, t) - t)); };
   function plateOf(seat) {
     return document.querySelector(`[data-bet-seat="${seat}"]`)?.closest('.seat')?.querySelector('.plate, [data-fly]');
@@ -282,12 +281,7 @@ export function initBetting(options = {}) {
     if (!raw) return false;
     return Number(raw.replace(/[^\d]/g, '')) === 0;
   }
-  function gameOver() {
-    const street = document.querySelector('[data-street]')?.textContent || '';
-    if (/game over/i.test(street)) return true;
-    const dealBtn = document.querySelector('[data-deal]');
-    return !!(dealBtn && !dealBtn.hidden && /game over/i.test(dealBtn.textContent || ''));
-  }
+  const gameOver = () => !!document.querySelector('[data-session-over]');
 
   // ------------------------------------------------------------ actions
   function say(msg) {
@@ -297,8 +291,7 @@ export function initBetting(options = {}) {
     render();
   }
   async function act(fn) {
-    if (remote) { if (ui.busy) return; ui.busy = true; render(); }
-    try { await fn(); } catch (err) { sfx('error'); say(err.message); } finally { ui.busy = false; render(); }
+    try { await fn(); } catch (err) { sfx('error'); say(err.message); } finally { render(); }
   }
   function placeBet(seat) {
     if (ui.phase !== 'open' || !isOpen() || seatOut(seat) || gameOver()) return;
@@ -405,7 +398,7 @@ export function initBetting(options = {}) {
     paintTimer();
     setPhase('open');
     cfg.onWindowOpen?.();
-    if (!remote) poller.start();
+    poller.start();
     return ui.promise;
   }
 
@@ -436,7 +429,7 @@ export function initBetting(options = {}) {
   }
   function stopWindow() {
     clearInterval(ui.tick);
-    if (!remote) poller.stop();
+    poller.stop();
     const done = ui.resolve;
     ui.resolve = null;
     if (ui.phase === 'open') setPhase('hidden');
@@ -495,7 +488,7 @@ export function initBetting(options = {}) {
     if (!ui.enabled) return;
     if (ui.phase === 'open') return endWindow('locked');
     // A hand dealt with no round still feeds the odds history.
-    if (!remote && !isOpen() && S.round?.status !== 'locked') await session.ensureOpen();
+    if (!isOpen() && S.round?.status !== 'locked') await session.ensureOpen();
     await session.lock();
   }
   async function settle(seats) {
@@ -521,7 +514,6 @@ export function initBetting(options = {}) {
   }
 
   function changed() {
-    ui.synced = true;
     if (ui.phase === 'open') refit();
     for (const fn of listeners) fn(S.round);
     render();
@@ -540,7 +532,7 @@ export function initBetting(options = {}) {
     root.dataset.betOn = ui.enabled ? '1' : '0';
     root.toggleAttribute('data-bet-live', ui.enabled && !open && bets.length > 0);
     if (barHost) barHost.hidden = !ui.enabled;
-    text(bankAmt, remote && !S.online ? '–' : money(S.balance));
+    text(bankAmt, money(S.balance));
     rebuyBtn.hidden = !canRebuy;
     bRebuy.hidden = !canRebuy;
     const hudDeal = document.querySelector('[data-deal]');
@@ -564,7 +556,6 @@ export function initBetting(options = {}) {
     strip.hidden = !open;
     offerBtn.hidden = ui.phase !== 'prompt';
     if (open) {
-      strip.classList.toggle('is-busy', ui.busy);
       slip.dataset.kind = ui.note ? 'err' : sum.count ? 'on' : '';
       if (ui.note) { text(slipTop, 'Bet not placed'); text(slipMain, ui.note); }
       else if (broke) { text(slipTop, 'Out of chips'); text(slipMain, ui.rebuy ? 'Restart to keep betting' : 'You are out'); }
@@ -627,7 +618,7 @@ export function initBetting(options = {}) {
   const statsEl = document.querySelector('[data-stats], .stats');
   if (statsEl) new MutationObserver(() => render()).observe(statsEl, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['class'] });
 
-  const poller = createPoller(() => session.refresh(), remote ? 1500 : 700, {
+  const poller = createPoller(() => session.refresh(), 700, {
     paused: () => document.hidden || !ui.enabled,
   });
 
@@ -636,14 +627,12 @@ export function initBetting(options = {}) {
     if (on === ui.enabled) return;
     ui.enabled = on;
     if (!on) { cancel(); poller.stop(); }
-    else if (remote) poller.start();
     setPhase('hidden');
   }
 
   paintResult();
   setPhase('hidden');
   session.refresh();
-  if (remote) poller.start();
 
   return {
     refresh: () => session.refresh(),
@@ -654,13 +643,14 @@ export function initBetting(options = {}) {
     cancelOffer: () => finishOffer(false),
     waitWindow: () => (ui.phase === 'open' && ui.promise) || Promise.resolve('closed'),
     get windowOpen() { return ui.phase === 'open'; },
-    get readyToDeal() { return !!ui.roundId && (remote || (S.round?.status === 'locked' && S.round.id === ui.roundId)); },
+    get readyToDeal() { return !!ui.roundId && S.round?.status === 'locked' && S.round.id === ui.roundId; },
     lock,
     settle,
     cancel,
     rebet: () => (ui.enabled ? session.rebet() : Promise.resolve(0)),
     forget: () => session.forget(),
     setPlayers(names) { session.setPlayers(names); render(); },
+    setLive(flags) { session.setLive(flags); },
     isOpen,
     get online() { return ui.enabled && S.online; },
     onRoundUpdate(fn) { listeners.add(fn); return () => listeners.delete(fn); },

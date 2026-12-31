@@ -12,11 +12,15 @@ export function nextSpeed(id) {
   return i < 0 ? DEFAULT_SPEED : SPEEDS[(i + 1) % SPEEDS.length];
 }
 
+/** No more hands can be dealt here: the session's hand limit is reached, or only one fly has chips. */
+export function sessionOver(state) {
+  return Boolean(state?.handNumber) && !state.handLive && !state.canDeal;
+}
+
 export function primaryAction(state, busy = false) {
   if (state?.handLive) return { kind: 'next', label: 'Next move', enabled: !busy };
-  const can = Boolean(state?.canDeal);
-  const label = !can && state?.handNumber ? 'Game over' : state?.handNumber ? 'Next hand' : 'Deal';
-  return { kind: 'deal', label, enabled: can && !busy };
+  if (sessionOver(state)) return { kind: 'new', label: 'New table', enabled: !busy };
+  return { kind: 'deal', label: state?.handNumber ? 'Next hand' : 'Deal', enabled: Boolean(state?.canDeal) && !busy };
 }
 
 export function streetLabel(state) {
@@ -25,7 +29,16 @@ export function streetLabel(state) {
     return s[0].toUpperCase() + s.slice(1);
   }
   if (!state?.handNumber) return 'Ready';
-  return state.canDeal ? 'Hand over' : 'Game over';
+  return state.canDeal ? 'Hand over' : 'Session over';
+}
+
+/** How the player's bets went across the session. Amounts are in cents. */
+export function sessionRecap({ bets = 0, paid = 0, net = 0 } = {}) {
+  if (!bets) return 'No bets this session';
+  const sum = Math.abs(net) / 100;
+  const dollars = `$${sum.toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(sum) ? 0 : 2, maximumFractionDigits: 2 })}`;
+  const result = net > 0 ? `Up ${dollars}` : net < 0 ? `Down ${dollars}` : 'Broke even';
+  return `${result} · ${paid} of ${bets} ${bets === 1 ? 'bet' : 'bets'} paid`;
 }
 
 export function winnerSummary(state) {

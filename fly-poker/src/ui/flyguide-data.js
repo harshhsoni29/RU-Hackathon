@@ -1,10 +1,10 @@
 /** Facts for the fly guide. Pure data, so tests can read it. */
 import { DEFAULT_STYLES, FLY_CATALOG, STYLE_META, aggressionPrior } from '../brains/styles.js';
 
-// [share of hands won, average party odds], measured over 15,000 hands in 10-round matches.
+// [share of hands won, average party odds], measured over 30,000 hands in 10-round matches.
 const MEASURED = {
-  vera: [0.12, 8.7], buzz: [0.19, 5.0], nib: [0.05, 19.8], callie: [0.23, 4.6], mani: [0.38, 3.0], soni: [0.16, 6.1],
-  clock: [0.11, 8.5], hex: [0.08, 11.1], pip: [0.16, 5.9], rook: [0.05, 18.9], zig: [0.24, 4.4], moss: [0.21, 4.9],
+  vera: [0.10, 9.7], buzz: [0.19, 5.1], nib: [0.05, 18.3], callie: [0.23, 4.5], mani: [0.35, 3.1], soni: [0.16, 6.4],
+  clock: [0.10, 9.6], hex: [0.10, 9.2], pip: [0.19, 5.3], rook: [0.04, 20.0], zig: [0.23, 4.5], moss: [0.21, 4.8],
 };
 
 const COPY = {

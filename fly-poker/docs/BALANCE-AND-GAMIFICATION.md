@@ -1,5 +1,7 @@
 # Balance and gamification
 
+> **Update:** solo now plays 12-hand sessions with fresh stacks each hand, and solo odds come from measured win rates adjusted for who else is at the table (`src/betting/rates.js`). Party win rates were remeasured after the preflop change. The measurements below describe the earlier rules. To remeasure, use `node scripts/balance.mjs` (balance report) and `node scripts/rates.mjs` (solo win rates).
+
 > The party rules have since been replaced by the 10-round match described in `MULTIPLAYER.md`. Party numbers below describe the earlier 6-round knockout format.
 
 Measured with `node scripts/balance.mjs` on the live browser rules: `pickLineup` (Soni always seated), `sharedStyles` / `DEFAULT_STYLES`, stack 1000, blinds 5/10, `house.js` odds and payouts, and party `PARTY_CONFIG`. Default run: seed 1, 21.4 s. `scripts/results/winrates.md` is stale (classic roster, 20,000 stacks, `styles.json` overlay). Node loads that overlay; the browser does not. This note uses the browser numbers.
@@ -171,4 +173,4 @@ Skip: loss-chasing rebet prompts, paid odds, cosmetic power, daily FOMO cards, p
 6. Should a typical chip stay $5? At that size, 0% of 140-hand sessions went broke; 25% cap betting broke 23%.
 7. How much of the brain panel belongs on the betting rail before it becomes homework?
 
-Rerun: `node scripts/balance.mjs` or `node scripts/balance.mjs --json`. Overrides stay in memory: `--override maxOdds=2000 --override priceMode=live`.
+Rerun: `node scripts/balance.mjs` or `node scripts/balance.mjs --json`. Overrides stay in memory: `--override maxOdds=2000`.

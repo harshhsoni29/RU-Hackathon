@@ -83,6 +83,7 @@ export function createPartyGame(deps) {
       document.documentElement.classList.remove('house-on');
       deps.setLineup(solo.lineup);
       deps.setTable(solo.table);
+      betting?.setLive?.(null);
       winners.clear();
       solo = null;
       deps.setEntered(false);

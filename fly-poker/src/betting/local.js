@@ -1,8 +1,10 @@
 /**
- * In-browser house with the same rules as backend/main.py. Synchronous, no network.
+ * In-browser house. Synchronous, no network.
  * Only the bankroll, the stake in play and recent winners are saved. The crowd lives in memory.
  */
-import { HOUSE, computePayouts, npcBetTime, npcPickSeat, priceOdds, roundCap } from "./house.js";
+import { HOUSE, computePayouts, npcBetTime, npcPickSeat, priceField, priceOdds, roundCap } from "./house.js";
+import { CONTEXT, WIN_RATE } from "./rates.js";
+import { FLY_CATALOG } from "../brains/styles.js";
 
 function fail(message, status = 400) {
   const err = new Error(message);
@@ -63,7 +65,12 @@ export function createLocalHouse({
   }
   if (saved.refunded) save();
 
-  function priceFor(players) {
+  const idOf = (name) => FLY_CATALOG.find((fly) => fly.name === name)?.id || null;
+
+  /** Known flies are priced from measured win rates; any other lineup falls back to its own history. */
+  function priceFor(players, live) {
+    const ids = players.map(idOf);
+    if (ids.every(Boolean)) return priceField(ids, live, WIN_RATE, CONTEXT, marginBps);
     const key = lineupKey(players);
     const wins = new Map(players.map((name) => [name, 0]));
     let hands = 0;
@@ -147,10 +154,11 @@ export function createLocalHouse({
     user: () => ({ id: 1, username: "guest", balance }),
     myBets: () => bets.map((b) => ({ ...b })),
 
-    openRound({ players, window_seconds, closes_at = null } = {}) {
+    openRound({ players, window_seconds, closes_at = null, live: canWin = null } = {}) {
       if (!players?.length) fail("Need player names", 422);
       if (live()) refund();
-      round = { id: nextRoundId++, status: "open", players: players.slice(), odds: priceFor(players), closes_at, winner_seats: null };
+      const flags = Array.isArray(canWin) && canWin.length === players.length ? canWin.map(Boolean) : null;
+      round = { id: nextRoundId++, status: "open", players: players.slice(), odds: priceFor(players, flags), closes_at, winner_seats: null };
       bets = [];
       crowd = [];
       planCrowd(window_seconds ?? HOUSE.NPC_WINDOW);

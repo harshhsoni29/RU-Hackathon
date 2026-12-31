@@ -35,44 +35,6 @@ html[data-input="pointer"][data-bet]:root :is(.bet-bar, .bet-lock, .bet-slot, .b
   100% { transform: scale(1); }
 }
 
-.ux-toasts {
-  position: fixed;
-  left: 50%;
-  bottom: calc(var(--hud-dock, 168px) + 12px);
-  z-index: 60;
-  display: flex;
-  flex-direction: column-reverse;
-  align-items: center;
-  gap: 8px;
-  width: min(520px, 92vw);
-  transform: translateX(-50%);
-  pointer-events: none;
-}
-.ux-toast {
-  pointer-events: auto;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 16px;
-  background: var(--cream);
-  color: var(--header);
-  font-weight: 700;
-  clip-path: polygon(0 12%, 100% 0, 96% 100%, 4% 88%);
-  opacity: 0;
-  transform: translate(-16px, 10px);
-  transition: transform var(--open) var(--ease-out), opacity var(--open) var(--ease-out);
-}
-.ux-toast.is-in { opacity: 1; transform: none; }
-.ux-toast.is-out { opacity: 0; transform: translate(10px, 8px); transition-duration: var(--close); }
-.ux-toast[data-kind="err"] { background: var(--red); color: var(--on-brand); }
-.ux-toast-undo {
-  min-height: 32px;
-  padding: 0 10px;
-  background: var(--header);
-  color: var(--cream);
-  font-weight: 700;
-  text-transform: uppercase;
-}
 
 .ux-tip {
   position: fixed;
@@ -231,7 +193,6 @@ button.ui-btn::after { transition: translate 260ms var(--spring); }
 
 @media (max-width: 800px) {
   .controls, .bet-bar { flex-wrap: wrap; }
-  .ux-toasts { bottom: 210px; }
 }
 
 /* Sound toggle */

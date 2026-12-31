@@ -149,7 +149,3 @@ export function evaluate(ids) {
   } while (nextCombo(idx, ids.length));
   return best;
 }
-
-export function compareScores(a, b) {
-  return a.score - b.score;
-}

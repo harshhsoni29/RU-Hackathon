@@ -237,10 +237,11 @@ function brainTab() {
   }
 
   function autoplay() {
+    if (!view || !insp || el.hidden || mode !== 'signal') return;
     // A live decision and the same decision once made count as one, so the signal plays once.
     const d = insp.decision;
     const key = `${insp.id}|${(insp.policyCompare?.decisions || 0) + (d?.live ? 1 : 0)}|${d?.action || ''}`;
-    if (!view || mode !== 'signal' || key === played) return;
+    if (key === played) return;
     played = key;
     if (d?.action) view.play(); else view.hold(-1);
   }
@@ -259,6 +260,7 @@ function brainTab() {
       view.setActive(!el.hidden);
       paint();
       autoplay();
+      if (el.hidden) view.compile();
     } catch (error) {
       console.warn('3D brain failed to load', error);
       failed = true;
@@ -297,6 +299,8 @@ function brainTab() {
   return {
     el, update,
     changes() { setMode('change'); },
+    /** Load and compile before the tab is opened, so opening it doesn't stall. */
+    warm: load,
     show(on) {
       if (on) { load(); view?.setActive(true); if (insp) autoplay(); } else view?.setActive(false);
     },
@@ -419,7 +423,8 @@ export function createBrainPanel(container) {
     h('div', { class: 'fb-frame', 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), head, stage, close);
   container.append(root);
 
-  const rec = { root, tab: 'decision', insp: null, graph: null, dirty: new Set(), open: false, timer: 0, back: null, select, render };
+  const warm = () => { if (rec.open) { render('brain'); tabs.brain.warm(); } };
+  const rec = { root, warm, tab: 'decision', insp: null, graph: null, dirty: new Set(), open: false, timer: 0, back: null, select, render };
   panels.set(root, rec);
 
   function render(key) {
@@ -518,6 +523,8 @@ export function showBrain(panel, inspection) {
   const scrim = showScrim(true);
   scrim.onclick = () => hideBrain(root);
   rec.select(rec.tab);
+  // Once the opening animation is done.
+  setTimeout(rec.warm, 400);
   const target = rec.back?.matches?.(':focus-visible') ? root.querySelector('.fb-tab[aria-selected="true"]') : root;
   target.focus({ preventScroll: true });
 }

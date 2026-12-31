@@ -4,7 +4,6 @@ import test from "node:test";
 import { memoryStore } from "../src/betting/house.js";
 import { createLocalHouse } from "../src/betting/local.js";
 import { createBettingClient, localTransport } from "../src/betting/client.js";
-import { createRemoteHouse } from "../src/betting/remote.js";
 import { createSession, createPoller } from "../src/betting/session.js";
 import { money, describeResult, slipSummary, fitChip, oddsText, paysText } from "../src/betting/words.js";
 
@@ -35,10 +34,10 @@ test("session reports staked, returned and balance after each settled round", as
   await s.lock();
   await s.settle([2]);
   assert.deepEqual(seen.map(({ staked, returned, balance }) => ({ staked, returned, balance })), [
-    { staked: 1000, returned: 5710, balance: 104710 },
-    { staked: 0, returned: 0, balance: 104710 },
+    { staked: 1000, returned: 11370, balance: 110370 },
+    { staked: 0, returned: 0, balance: 110370 },
   ]);
-  assert.equal(s.state.balance, 104710);
+  assert.equal(s.state.balance, 110370);
 });
 
 test("onSettle returns an unsubscribe function", async () => {
@@ -102,7 +101,7 @@ test("a settlement that lands late still reaches listeners", async () => {
   await s.settle([2]);
   const next = s.open(10, 2000);
   const e = await got;
-  assert.equal(e.returned, 2855);
+  assert.equal(e.returned, 3045);
   assert.equal(await next, true);
   assert.equal(s.state.round.status, "open");
 });
@@ -133,41 +132,8 @@ test("polls never overlap", async () => {
   assert.equal(runs, after);
 });
 
-test("remote transport keeps the saved user when the server is only slow", async () => {
-  let id = 7;
-  const calls = [];
-  const fetchImpl = async (url, init) => { calls.push(init.method + " " + url); throw new TypeError("network"); };
-  const r = createRemoteHouse({ apiBase: "http://x", fetchImpl, getUserId: () => id, setUserId: (v) => { id = v; } });
-  await assert.rejects(r.snapshot());
-  assert.equal(id, 7);
-  assert.ok(!calls.some((c) => c.startsWith("POST")));
-});
-
-test("remote transport maps the API onto the shared shape", async () => {
-  let id = null;
-  const round = { id: 3, status: "open", players: [] };
-  const routes = {
-    "POST /users": { id: 9, balance: 5000 },
-    "GET /users/9": { id: 9, balance: 5000 },
-    "GET /rounds/latest": round,
-    "GET /users/9/bets": [{ round_id: 3, seat: 1, amount: 100, status: "active" }, { round_id: 2 }],
-    "POST /rounds/3/lock": { ...round, status: "locked" },
-  };
-  const fetchImpl = async (url, init) => {
-    const key = init.method + " " + url.replace("http://x", "");
-    if (key.endsWith("/lock")) assert.ok(init.headers["X-API-Key"]);
-    return { ok: key in routes, status: key in routes ? 200 : 404, json: async () => routes[key] };
-  };
-  const r = createRemoteHouse({ apiBase: "http://x", fetchImpl, getUserId: () => id, setUserId: (v) => { id = v; } });
-  const snap = await r.snapshot();
-  assert.equal(id, 9);
-  assert.equal(snap.balance, 5000);
-  assert.equal(snap.bets.length, 1);
-  assert.equal((await r.lock(3)).status, "locked");
-});
-
 test("the default client works without localStorage", async () => {
-  const c = createBettingClient({ search: "", storage: null });
+  const c = createBettingClient({ storage: null });
   assert.equal(c.kind, "local");
   assert.equal((await c.snapshot()).balance, 100_000);
 });

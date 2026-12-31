@@ -56,7 +56,7 @@ All numbers live in `PARTY_CONFIG` in `src/party/rules.js`.
 - 2 to 24 players start with 1,000 chips. Quick play seats 16, bots included. A match lasts 10 rounds, with a halftime board after round 5.
 - Each round every player has 20 seconds to put chips on one or more flies in secret. Locking in is final. Betting closes early once everyone has locked in. When time runs out, chips already down are locked in, and anyone with none down gets a random fly at the standard stake.
 - Chips are ¼, ½, 1 and 2 times the standard stake, and a round's total is capped at 2.5 times it. The standard stake is a share of the player's chips. It rises from 10% in round 1 to 13% after halftime and 16% in the final round, with a minimum of 60.
-- Odds come from each fly's measured win rate (`FLY_PRIOR`, 15,000 hands in 10-round matches), with no house margin, clamped to 1.5× to 20×. The copycat's odds move toward the flies it is likely to copy.
+- Odds come from each fly's measured win rate (`FLY_PRIOR`, 30,000 hands in 10-round matches), with no house margin, clamped to 1.5× to 20×. The copycat's odds move toward the flies it is likely to copy.
 - A correct pick returns stake × odds. Only the main pot counts. A split pot divides the return by the number of winners.
 - **Comeback boost.** From round 3, a player at least 10% behind the median earns extra profit on a win (on the net profit of a split bet), from about 15% up to 50% at 40% behind.
 - **No knockouts.** A player who drops below 400 chips is topped back up to 400, except after the final round.

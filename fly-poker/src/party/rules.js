@@ -48,16 +48,16 @@ export const PARTY_CONFIG = Object.freeze({
 });
 
 /**
- * Relative chance of winning one hand, measured over 15,000 hands in 10-round matches.
+ * Relative chance of winning one hand, measured over 30,000 hands in 10-round matches.
  * Unknown flies fall back to their style.
  */
 export const FLY_PRIOR = Object.freeze({
-  vera: 0.68, buzz: 1.18, nib: 0.25, callie: 1.32, mani: 2.27, soni: 0.94,
-  clock: 0.71, hex: 0.52, pip: 1.02, rook: 0.29, zig: 1.44, moss: 1.24,
+  vera: 0.62, buzz: 1.18, nib: 0.32, callie: 1.39, mani: 2.15, soni: 0.96,
+  clock: 0.63, hex: 0.64, pip: 1.17, rook: 0.25, zig: 1.4, moss: 1.28,
 });
 export const STYLE_PRIOR = Object.freeze({
-  'tight-aggressive': 0.69, 'loose-aggressive': 1.3, 'tight-passive': 0.27, 'loose-passive': 1.28,
-  maniac: 2.27, copycat: 0.94, trap: 0.52, glass: 1.02,
+  'tight-aggressive': 0.63, 'loose-aggressive': 1.29, 'tight-passive': 0.29, 'loose-passive': 1.34,
+  maniac: 2.15, copycat: 0.96, trap: 0.64, glass: 1.17,
 });
 
 export const MODES = Object.freeze(['traditional', 'endless']);

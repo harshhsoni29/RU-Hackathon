@@ -320,7 +320,7 @@ function keyOf(g, chosen, view, changes, legal) {
 }
 
 function liteMode(host) {
-  return host.clientWidth < 520 || (navigator.hardwareConcurrency || 8) <= 4 || document.documentElement.classList.contains('is-slow');
+  return (host.clientWidth || window.innerWidth) < 520 || (navigator.hardwareConcurrency || 8) <= 4 || document.documentElement.classList.contains('is-slow');
 }
 
 const glyph = (move) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${MOVE_GLYPH[move]}"/></svg>`;
@@ -804,7 +804,7 @@ export async function createBrainView(host, { onStep }) {
     if (!w) return;
     const tanV = Math.tan((30 * Math.PI) / 360);
     // Leave a strip under the outputs for their labels.
-    const room = (w < 500 ? 88 : 44) / h;
+    const room = (w < 560 ? 88 : 44) / h;
     const halfH = (w < 500 ? 0.9 : 0.92) / Math.max(0.6, 1 - room);
     const halfW = w < 500 ? 0.84 : 1.0;
     const fit = Math.max(halfH / tanV, halfW / (tanV * Math.max(0.5, camera.aspect)));
@@ -951,6 +951,7 @@ export async function createBrainView(host, { onStep }) {
   return {
     zoom,
     reset,
+    compile: () => renderer.compileAsync(scene, camera).catch(() => {}),
     setActive(on) {
       active = on;
       if (on) { resize(); draw(); return; }

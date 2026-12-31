@@ -366,10 +366,3 @@ export function build(ctx) {
     tick() {},
   };
 }
-
-/** Kept for the unused legacy scene in ../scene.js. */
-export function buildRoomInto(scene, mats) {
-  const root = new THREE.Group();
-  scene.add(root);
-  return buildRoom(root, mats);
-}

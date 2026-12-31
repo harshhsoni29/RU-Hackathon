@@ -1,9 +1,8 @@
-/** Shared interaction patterns: toasts, tooltips, odometer, scrim, motion. */
+/** Shared interaction patterns: tooltips, odometer, scrim, motion. */
 
 import { createFpsGuard } from './hud-model.js';
 
 export const OPEN_MS = 260;
-export const CLOSE_MS = 150;
 export const SPINNER_DELAY_MS = 300;
 export const TIP_FIRST_MS = 480;
 export const TIP_REST_MS = 80;
@@ -75,60 +74,6 @@ export function setOdometer(el, next) {
   el._odoTimer = setTimeout(() => {
     if (el.dataset.odo === text) el.textContent = text;
   }, 240);
-}
-
-const toasts = [];
-let toastHost = null;
-
-function ensureToastHost() {
-  if (toastHost) return toastHost;
-  toastHost = document.createElement('div');
-  toastHost.className = 'ux-toasts';
-  toastHost.setAttribute('aria-live', 'polite');
-  document.body.append(toastHost);
-  return toastHost;
-}
-
-export function pushToast(text, kind = '', { undo, ms } = {}) {
-  if (ms == null) ms = typeof undo === 'function' ? 8000 : 4200;
-  if (!text) return null;
-  const host = ensureToastHost();
-  const node = document.createElement('div');
-  node.className = 'ux-toast';
-  node.dataset.kind = kind;
-  const label = document.createElement('span');
-  label.textContent = text;
-  node.append(label);
-  if (typeof undo === 'function') {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'ux-toast-undo';
-    btn.textContent = 'Undo';
-    btn.addEventListener('click', () => {
-      undo();
-      dismissToast(node);
-    });
-    node.append(btn);
-  }
-  host.prepend(node);
-  toasts.unshift(node);
-  requestAnimationFrame(() => node.classList.add('is-in'));
-  const timer = setTimeout(() => dismissToast(node), ms);
-  node._timer = timer;
-  return node;
-}
-
-function dismissToast(node) {
-  if (!node || node._gone) return;
-  node._gone = true;
-  clearTimeout(node._timer);
-  node.classList.remove('is-in');
-  node.classList.add('is-out');
-  setTimeout(() => {
-    node.remove();
-    const i = toasts.indexOf(node);
-    if (i >= 0) toasts.splice(i, 1);
-  }, reducedMotion() ? 0 : CLOSE_MS);
 }
 
 let tipEl = null;

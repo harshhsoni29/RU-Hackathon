@@ -302,6 +302,7 @@
 .party-on #hud .dock-top,
 .party-on #hud [data-deal],
 .party-on #hud [data-next],
+.party-on #hud [data-new-table],
 .party-on #hud [data-auto],
 .party-on #hud [data-reset],
 .party-on #hud [data-more],
@@ -327,7 +328,6 @@ html[data-party="betting"] #hud .potline,
 .party-on #bet-view,
 .party-on .bet-overlay,
 .party-on .bet-alert,
-.party-on .ux-toasts,
 html[data-party="betting"] #hud .dock .stats { display: none !important; }
 
 .party-on #hud .status { grid-column: 2; }

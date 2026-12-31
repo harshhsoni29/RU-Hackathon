@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  SPEEDS, nextSpeed, primaryAction, winnerSummary, seatStatus, keepBetline, streetLabel, createFpsGuard,
+  SPEEDS, nextSpeed, primaryAction, winnerSummary, seatStatus, keepBetline, streetLabel, createFpsGuard, sessionOver, sessionRecap,
 } from '../src/ui/hud-model.js';
 
 const seats = [{ id: 'a', name: 'Vera' }, { id: 'b', name: 'Buzz' }];
@@ -11,7 +11,8 @@ test('one primary action: deal between hands, next during a hand', () => {
   assert.equal(primaryAction({ handLive: false, canDeal: true, handNumber: 2 }).label, 'Next hand');
   assert.deepEqual(primaryAction({ handLive: true, canDeal: false }), { kind: 'next', label: 'Next move', enabled: true });
   assert.equal(primaryAction({ handLive: true }, true).enabled, false);
-  assert.deepEqual(primaryAction({ handLive: false, canDeal: false, handNumber: 9 }), { kind: 'deal', label: 'Game over', enabled: false });
+  assert.deepEqual(primaryAction({ handLive: false, canDeal: false, handNumber: 9 }), { kind: 'new', label: 'New table', enabled: true });
+  assert.equal(primaryAction({ handLive: false, canDeal: false, handNumber: 9 }, true).enabled, false);
 });
 
 test('speed cycles through every preset and gets faster', () => {
@@ -60,7 +61,7 @@ test('street label', () => {
   assert.equal(streetLabel({ handLive: true, street: 'flop' }), 'Flop');
   assert.equal(streetLabel({ handLive: false, canDeal: true }), 'Ready');
   assert.equal(streetLabel({ handLive: false, canDeal: true, handNumber: 1 }), 'Hand over');
-  assert.equal(streetLabel({ handLive: false, canDeal: false, handNumber: 1 }), 'Game over');
+  assert.equal(streetLabel({ handLive: false, canDeal: false, handNumber: 1 }), 'Session over');
 });
 
 test('fps guard ignores blips and does not flap', () => {
@@ -121,4 +122,18 @@ test('turn line says who acts, then who won', async () => {
   assert.equal(turnLine({ handLive: true, seats: [{ name: 'Vera', isActor: true }] }), 'Vera to act');
   assert.equal(turnLine({ handLive: false, seats, lastSettlement: { handNumber: 1, winners: [{ id: 'a', amount: 5 }] } }), 'Vera wins');
   assert.equal(turnLine({ handLive: false, seats }), '');
+});
+
+test('a session is over only after a hand, once no more can be dealt', () => {
+  assert.equal(sessionOver({ handNumber: 12, canDeal: false, handLive: false }), true);
+  assert.equal(sessionOver({ handNumber: 12, canDeal: false, handLive: true }), false);
+  assert.equal(sessionOver({ handNumber: 3, canDeal: true, handLive: false }), false);
+  assert.equal(sessionOver({ handNumber: 0, canDeal: false, handLive: false }), false);
+});
+
+test('the session recap gives the net result and how many bets paid', () => {
+  assert.equal(sessionRecap({}), 'No bets this session');
+  assert.equal(sessionRecap({ bets: 5, paid: 2, net: 123450 }), 'Up $1,234.50 · 2 of 5 bets paid');
+  assert.equal(sessionRecap({ bets: 1, paid: 0, net: -500 }), 'Down $5 · 0 of 1 bet paid');
+  assert.equal(sessionRecap({ bets: 2, paid: 1, net: 0 }), 'Broke even · 1 of 2 bets paid');
 });

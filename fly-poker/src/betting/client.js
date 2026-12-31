@@ -1,6 +1,6 @@
 /**
- * Transport interface shared by the local house and the remote API. Every method returns a promise.
- *   kind: 'local' | 'remote'
+ * Transport interface shared by the solo house and the public table wallet. Every method returns a promise.
+ *   kind: 'local'
  *   snapshot(roundId?)            -> { balance, round, bets }   (latest round when omitted)
  *   latest()                      -> round | null
  *   openRound({ players, window_seconds }) -> round
@@ -11,8 +11,6 @@
  *   rebuy() / setBalance(c) / resetBankroll(c) / deposit(c) -> { balance }
  */
 import { createLocalHouse } from "./local.js";
-import { createRemoteHouse } from "./remote.js";
-import { pickTransport } from "./transport.js";
 
 export function localTransport(house) {
   const withBets = (r) => ({ ...r, bets: house.myBets() });
@@ -37,15 +35,6 @@ function browserStorage() {
   try { return globalThis.localStorage || null; } catch { return null; }
 }
 
-export function createBettingClient({ search = "", storage = browserStorage() } = {}) {
-  const picked = pickTransport(search);
-  if (picked.kind === "remote") {
-    let fallback = null;
-    return createRemoteHouse({
-      apiBase: picked.apiBase,
-      getUserId: () => { try { return storage?.getItem("flypoker.userId") || fallback; } catch { return fallback; } },
-      setUserId: (id) => { fallback = id; try { storage?.setItem("flypoker.userId", String(id)); } catch { /* memory only */ } },
-    });
-  }
+export function createBettingClient({ storage = browserStorage() } = {}) {
   return localTransport(createLocalHouse({ storage }));
 }
