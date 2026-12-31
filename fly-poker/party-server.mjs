@@ -276,14 +276,21 @@ export function createPartyServer({
     return room;
   }
 
-  async function findRoom(kindName, code, mode, fast) {
-    if (kindName === 'host') return openRoom(mode, false, fast);
+  /** Find a room and take a seat in it. `seat(room)` resolves false if the room closed first. */
+  async function enterRoom(kindName, code, mode, fast, seat) {
+    const must = async (room) => {
+      if (!await seat(room)) throw new Error('This room has closed');
+      return room;
+    };
+    if (kindName === 'host') return must(await openRoom(mode, false, fast));
     if (kindName === 'join') {
       const room = await store.getRoom(normalizeRoomCode(code));
       if (!room || room.closed) throw new Error(`No room ${normalizeRoomCode(code) || 'with that code'}`);
-      return room;
+      return must(room);
     }
     if (kindName !== 'open') throw new Error('Unknown way to join');
+    // Seat the player before letting the next one look: a room with nobody in it is never picked,
+    // so players arriving together would each open their own.
     return store.withLock(`mm:${mode}:${fast ? 1 : 0}`, async () => {
       const list = [];
       for (const c of await store.listCodes()) {
@@ -294,7 +301,9 @@ export function createPartyServer({
         list.push({ mode: room.snap?.nextMode || room.mode, humans, running, round: room.snap?.match?.round || 0, room });
       }
       const size = mergeConfig(config).quickPlaySize;
-      return pickLobby(list, mode, size, rand)?.room || openRoom(mode, true, fast);
+      const found = pickLobby(list, mode, size, rand)?.room;
+      if (found && await seat(found)) return found;
+      return must(await openRoom(mode, true, fast));
     });
   }
 
@@ -319,11 +328,22 @@ export function createPartyServer({
     let playerId;
     let token = tokenIn;
 
+    const takeSeat = (code) => withRoom(code, async (live, host) => {
+      if (!live) return false;
+      live.seats[playerId] = {
+        token, name: (q.get('name') || live.seats[playerId]?.name || '').slice(0, 40),
+        connected: true, seenAt: Date.now(), leftAt: 0,
+      };
+      host.join(playerId, live.seats[playerId].name);
+      return true;
+    });
+
     try {
       if (session) {
         room = await store.getRoom(session.code);
         if (!room || !room.seats[session.playerId]) throw new Error('That seat is gone');
         playerId = session.playerId;
+        if (!await takeSeat(room.code)) throw new Error('This room has closed');
       } else {
         let players = 0;
         for (const c of await store.listCodes()) {
@@ -336,27 +356,17 @@ export function createPartyServer({
           if (!allowCreate(clientIp(req))) throw new Error('Too many rooms from this address. Try again later.');
         }
         const mode = MODES.includes(q.get('mode')) ? q.get('mode') : 'traditional';
-        room = await findRoom(kindName, q.get('code'), mode, allowFast && q.get('fast') === '1');
         playerId = `p${randomBytes(6).toString('hex')}`;
         token = randomBytes(24).toString('base64url');
-        session = { token, playerId, code: room.code };
-        await store.putSession(token, session);
+        room = await enterRoom(kindName, q.get('code'), mode, allowFast && q.get('fast') === '1', async ({ code }) => {
+          session = { token, playerId, code };
+          await store.putSession(token, session);
+          return takeSeat(code);
+        });
       }
     } catch (error) {
-      return refuse(publicError(error));
-    }
-
-    try {
-      await withRoom(room.code, async (live, host) => {
-        if (!live) throw new Error('This room has closed');
-        live.seats[playerId] = {
-          token, name: (q.get('name') || live.seats[playerId]?.name || '').slice(0, 40),
-          connected: true, seenAt: Date.now(), leftAt: 0,
-        };
-        host.join(playerId, live.seats[playerId].name);
-      });
-    } catch (error) {
-      await store.delSession(token);
+      // A failed reconnect keeps its saved seat, so the player can try again.
+      if (session && token !== tokenIn) await store.delSession(token);
       return refuse(publicError(error));
     }
 

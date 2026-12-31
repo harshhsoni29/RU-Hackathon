@@ -161,3 +161,17 @@ test("two processes share a file store", async (t) => {
   await host.leave();
   await guest.leave();
 });
+
+test("players who arrive together share one public room", async (t) => {
+  // Slow room updates hold open the gap between a room being made and its first player sitting down.
+  const store = createStore("memory");
+  const { withLock } = store;
+  store.withLock = (code, fn) => withLock(code, async () => {
+    if (!code.startsWith("mm:")) await sleep(40);
+    return fn();
+  });
+  const { join } = await serve(t, { store, config: { ...fast, lobbyMs: 5000, quickPlaySize: 8 } });
+  const players = await Promise.all(Array.from({ length: 5 }, (_, i) => join({ kind: "open", name: `P${i}`, mode: "traditional" })));
+  assert.deepEqual(players.map((p) => p.refused), Array(5).fill(null));
+  assert.equal(new Set(players.map((p) => p.hello.code)).size, 1);
+});

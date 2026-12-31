@@ -6,6 +6,8 @@
  * An endless match runs until the host ends it.
  */
 
+import { CONTEXT, WIN_RATE } from './rates.js';
+
 /** Every tunable number for a party match. */
 export const PARTY_CONFIG = Object.freeze({
   mode: 'traditional',    // or 'endless'
@@ -22,9 +24,9 @@ export const PARTY_CONFIG = Object.freeze({
   maxPlayers: 24,
   quickPlaySize: 16,      // players in Quick play, bots included
 
-  houseMargin: 0,
+  houseMargin: 0.05,
   minOdds: 1.5,
-  maxOdds: 20,
+  maxOdds: 40,
 
   boostFrom: 0.1,         // catch-up boost starts this far behind the middle of the pack
   boostFull: 0.4,         // and is at full strength here
@@ -47,17 +49,11 @@ export const PARTY_CONFIG = Object.freeze({
   idleRounds: 4,          // missed picks in a row before a public room drops a player
 });
 
-/**
- * Relative chance of winning one hand, measured over 30,000 hands in 10-round matches.
- * Unknown flies fall back to their style.
- */
-export const FLY_PRIOR = Object.freeze({
-  vera: 0.62, buzz: 1.18, nib: 0.32, callie: 1.39, mani: 2.15, soni: 0.96,
-  clock: 0.63, hex: 0.64, pip: 1.17, rook: 0.25, zig: 1.4, moss: 1.28,
-});
+/** Share of pots a fly wins, averaged over every lineup. Unknown flies fall back to their style. */
+export const FLY_PRIOR = WIN_RATE;
 export const STYLE_PRIOR = Object.freeze({
-  'tight-aggressive': 0.63, 'loose-aggressive': 1.29, 'tight-passive': 0.29, 'loose-passive': 1.34,
-  maniac: 2.15, copycat: 0.96, trap: 0.64, glass: 1.17,
+  'tight-aggressive': 0.103, 'loose-aggressive': 0.208, 'tight-passive': 0.044, 'loose-passive': 0.220,
+  maniac: 0.348, copycat: 0.155, trap: 0.103, glass: 0.197,
 });
 
 export const MODES = Object.freeze(['traditional', 'endless']);
@@ -68,18 +64,25 @@ export function mergeConfig(extra = {}) {
 }
 
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
-const priorOf = (fly) => FLY_PRIOR[fly.id] || STYLE_PRIOR[fly.style] || 1;
+const priorOf = (fly) => FLY_PRIOR[fly.id] || STYLE_PRIOR[fly.style] || 1 / 12;
+
+/** How a fly's chances shift with the other flies at this table. */
+function tableFactor(fly, flies) {
+  let f = 1;
+  for (const other of flies) if (other.id !== fly.id) f *= CONTEXT[fly.id]?.[other.id] ?? 1;
+  return f;
+}
 
 /** A copycat's chances lean toward the flies it is likely to copy. */
 function weightOf(fly, flies, scout) {
-  const base = priorOf(fly);
+  const base = priorOf(fly) * tableFactor(fly, flies);
   const follow = scout?.[fly.id]?.follow;
   if (!follow) return base;
   let blend = 0;
   let total = 0;
   for (const other of flies) {
     const share = follow[other.id] || 0;
-    blend += share * priorOf(other);
+    blend += share * priorOf(other) * tableFactor(other, flies);
     total += share;
   }
   return total > 0 ? base + 0.6 * (blend / total - base) : base;

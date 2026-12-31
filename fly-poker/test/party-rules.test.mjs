@@ -26,7 +26,18 @@ test("fixed odds: long shots pay more and stay inside the caps", () => {
   for (const row of rows) assert.ok(row.odds >= PARTY_CONFIG.minOdds && row.odds <= PARTY_CONFIG.maxOdds);
   for (let i = 1; i < rows.length; i++) assert.ok(rows[i - 1].odds >= rows[i].odds);
   assert.ok(rows[0].odds > rows[5].odds);
-  assert.equal(PARTY_CONFIG.houseMargin, 0);
+  assert.equal(PARTY_CONFIG.houseMargin, 0.05);
+});
+
+test("odds account for who else is at the table", () => {
+  const seat = (ids) => oddsFor(ids.map((id) => flies.find((f) => f.id === id) || { id, name: id, style: "loose-passive" }));
+  const withMani = seat(["nib", "mani", "vera", "clock", "hex", "soni"]);
+  const withMoss = seat(["nib", "moss", "vera", "clock", "hex", "soni"]);
+  const nib = (rows) => rows.find((r) => r.id === "nib").chance;
+  // Mani takes far more pots from a cautious fly than Moss does.
+  assert.ok(nib(withMani) < nib(withMoss) * 0.8);
+  const sum = withMani.reduce((s, r) => s + 1 / r.odds, 0);
+  assert.ok(sum > 1.02, `prices carry the margin, got ${sum}`);
 });
 
 test("a copycat's odds follow the fly it copies", () => {

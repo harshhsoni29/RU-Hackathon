@@ -36,8 +36,8 @@ test("fake Upstash matches documented REST shapes", async (t) => {
   const miss = await redisCmd(base, "tok", ["GET", "nope"]);
   assert.deepEqual(miss.body, { result: null });
 
-  const nx1 = await redisCmd(base, "tok", ["SET", "lock", "a", "NX", "PX", 200]);
-  const nx2 = await redisCmd(base, "tok", ["SET", "lock", "b", "NX", "PX", 200]);
+  const nx1 = await redisCmd(base, "tok", ["SET", "lock", "a", "NX", "PX", 5000]);
+  const nx2 = await redisCmd(base, "tok", ["SET", "lock", "b", "NX", "PX", 5000]);
   assert.equal(nx1.body.result, "OK");
   assert.equal(nx2.body.result, null);
 
